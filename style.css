@@ -336,3 +336,7 @@ input[type=email] { width: 100%; font: inherit; font-size: 16px; color: var(--te
 .werkrij [data-werk].aan { background: var(--tekst); color: var(--bg); border-color: var(--tekst); }
 body.lees .werkrij { display: none !important; }
 #werkkaart .wis { margin-top: 6px; }
+.importvelden select, .veld select { width: 100%; margin-top: 6px; font: inherit; font-size: 16px; color: var(--tekst); background: var(--bg); border: 1px solid var(--lijn); border-radius: 12px; padding: 10px 12px; }
+.importvoorbeeld td { text-align: left; vertical-align: top; white-space: normal; font-size: 13px; }
+.importvoorbeeld td:first-child { white-space: nowrap; color: var(--zacht); }
+body.lees #notimportkaart { display: none !important; }

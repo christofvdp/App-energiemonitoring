@@ -6,12 +6,14 @@ Zie LICENSE voor de licentievoorwaarden van de Software.
 Onderdelen van derden / Third-party components
 ----------------------------------------------------------------------
 De volgende onderdelen zijn NIET van de Rechthebbende en vallen onder hun
-eigen (MIT-)licentie. De volledige licentieteksten staan in vendor/LICENSES.txt.
+eigen licentie (MIT of Apache 2.0). De volledige licentieteksten staan in vendor/LICENSES.txt.
 
 - jsPDF 2.5.1 (vendor/jspdf-2.5.1.umd.min.js)
   (c) 2010-2021 James Hall, (c) 2015-2021 yWorks GmbH. MIT-licentie.
 - html2canvas 1.4.1 (vendor/html2canvas-1.4.1.min.js)
   (c) 2012 Niklas von Hertzen. MIT-licentie.
+- SheetJS xlsx 0.18.5 (vendor/xlsx-0.18.5.full.min.js)
+  (c) SheetJS LLC. Apache License 2.0.
 
 ----------------------------------------------------------------------
 Wetenschappelijke bronnen in de kennisfiches

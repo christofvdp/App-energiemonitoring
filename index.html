@@ -136,6 +136,14 @@
         <p class="klein" id="laatstebackup"></p>
       </div>
 
+      <div class="kaart" id="notimportkaart">
+        <h2>Notities importeren uit Excel</h2>
+        <p class="klein" style="margin-top:0">Kies een Excel-bestand (.xlsx, .xls) of CSV met één rij per dag: een kolom met de datum en een kolom met de notitie. Het bestand wordt alleen op dit toestel gelezen en nergens naartoe gestuurd. Je ziet eerst een voorbeeld.</p>
+        <div class="knoppen"><label class="knop">Excel-bestand kiezen<input type="file" id="notimport" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" hidden></label></div>
+        <p class="status" id="notimportstatus"></p>
+        <div id="notimportvoorbeeld"></div>
+      </div>
+
       <div class="kaart" id="schemakaart"></div>
 
       <div class="kaart" id="medinstellingen"></div>
@@ -173,7 +181,7 @@
             <p><b>Geen medisch hulpmiddel.</b> De app helpt je gegevens bij te houden en te bespreken. Ze geeft geen medisch advies, geen diagnose en geen behandeling. Kennisfiches, statistieken, voorgestelde vragen en AI-analyses zijn informatief en vervangen nooit het oordeel van je arts. Wijzig je medicatie alleen in overleg met je arts.</p>
             <p><b>Je gegevens.</b> Je gegevens blijven op je eigen toestel. Jij bent verantwoordelijk voor het maken van back-ups en voor wat je deelt.</p>
             <p><b>Geen garantie.</b> De app wordt aangeboden zoals ze is. Voor zover wettelijk toegestaan is de rechthebbende niet aansprakelijk voor schade door het gebruik ervan, ook niet voor verlies van gegevens.</p>
-            <p><b>Recht.</b> Belgisch recht is van toepassing. Onderdelen van derden (jsPDF, html2canvas) vallen onder hun eigen MIT-licentie.</p>
+            <p><b>Recht.</b> Belgisch recht is van toepassing. Onderdelen van derden (jsPDF, html2canvas, SheetJS) vallen onder hun eigen open-sourcelicentie (MIT of Apache 2.0).</p>
           </div>
         </details>
       </div>

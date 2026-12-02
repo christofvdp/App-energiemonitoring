@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.11.0';
+const VERSIE = '0.12.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -1190,6 +1190,144 @@ function tekenWerkStats(rijen, ingevuld, el = document.getElementById('werkstats
         <tbody>${WG.map(([l, f]) => { const ws = volleWeken.filter(([, w]) => f(w.uren)); const e = ws.flatMap(([, w]) => w.e); return `<tr><td>${l}</td><td>${ws.length}</td><td><b>${fmt(gem(e))}</b></td></tr>`; }).join('')}</tbody></table>
       <p class="klein">Alleen weken met minstens 5 ingevulde werkdagen tellen mee.</p>` : ''}
     </div>`;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* NOTITIES IMPORTEREN UIT EXCEL (volledig op het toestel)            */
+/* ------------------------------------------------------------------ */
+function laadScript(src) {
+  return new Promise((ok, fout) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const sc = document.createElement('script');
+    sc.src = src; sc.onload = ok; sc.onerror = () => fout(new Error('Kon ' + src + ' niet laden'));
+    document.head.appendChild(sc);
+  });
+}
+const MAANDNAMEN = { jan: 1, januari: 1, feb: 2, februari: 2, mrt: 3, maart: 3, mar: 3, apr: 4, april: 4, mei: 5, jun: 6, juni: 6, jul: 7, juli: 7, aug: 8, augustus: 8, sep: 9, sept: 9, september: 9, okt: 10, oktober: 10, oct: 10, nov: 11, november: 11, dec: 12, december: 12 };
+const geldig = (y, m, d) => { if (y < 100) y += 2000; const dt = new Date(y, m - 1, d); return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d ? iso(dt) : null; };
+// Een cel omzetten naar JJJJ-MM-DD, of null als het geen datum is.
+function celNaarDatum(cel) {
+  if (!cel || cel.v == null || cel.v === '') return null;
+  if (cel.t === 'd' && cel.v instanceof Date) { const d = new Date(cel.v.getTime() + 12 * 3600 * 1000); return iso(d); }
+  if (cel.t === 'n') {
+    const isDatumOpmaak = cel.z && window.XLSX && XLSX.SSF.is_date(cel.z);
+    if (isDatumOpmaak || (cel.v > 36526 && cel.v < 54789 && Number.isInteger(cel.v))) { // 2000 tot 2050
+      const p = XLSX.SSF.parse_date_code(cel.v);
+      return p ? geldig(p.y, p.m, p.d) : null;
+    }
+    return null;
+  }
+  const t = String(cel.w || cel.v).trim().toLowerCase();
+  let m;
+  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return geldig(+m[1], +m[2], +m[3]);
+  if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/))) return geldig(+m[3], +m[2], +m[1]); // Belgisch: dag/maand/jaar
+  if ((m = t.match(/^(?:[a-z]+\.?,?\s+)?(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})/)) && MAANDNAMEN[m[2]]) return geldig(+m[3], MAANDNAMEN[m[2]], +m[1]);
+  return null;
+}
+const celTekst = (cel) => (cel && cel.v != null ? String(cel.w != null && cel.t !== 's' ? cel.w : cel.v).trim() : '');
+
+let notImport = null; // { rijen: [[cel,…]], kolommen, datumKol, notKol, blad, bladen, wb }
+
+document.getElementById('notimport').addEventListener('change', async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  const st = document.getElementById('notimportstatus');
+  st.textContent = 'Bestand wordt gelezen (alleen op dit toestel)…';
+  try {
+    await laadScript('vendor/xlsx-0.18.5.full.min.js');
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: false, cellNF: true, cellText: true });
+    notImport = { wb, bladen: wb.SheetNames, blad: wb.SheetNames[0], naam: f.name };
+    leesBlad();
+    st.textContent = `"${f.name}" gelezen. Controleer het voorbeeld hieronder.`;
+  } catch (e) {
+    st.textContent = 'Lezen mislukt: ' + e.message;
+  }
+});
+
+function leesBlad() {
+  const ws = notImport.wb.Sheets[notImport.blad];
+  const bereik = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+  const rijen = [];
+  for (let r = bereik.s.r; r <= bereik.e.r; r++) {
+    const rij = [];
+    for (let c = bereik.s.c; c <= bereik.e.c; c++) rij.push(ws[XLSX.utils.encode_cell({ r, c })]);
+    rijen.push(rij);
+  }
+  const nk = bereik.e.c - bereik.s.c + 1;
+  const kolomLetters = [...Array(nk)].map((_, i) => XLSX.utils.encode_col(bereik.s.c + i));
+  // automatisch kiezen: datumkolom = meeste datums; notitiekolom = langste gemiddelde tekst
+  const datumScore = kolomLetters.map((_, i) => rijen.filter((r) => celNaarDatum(r[i])).length);
+  const datumKol = datumScore.indexOf(Math.max(...datumScore));
+  const tekstScore = kolomLetters.map((_, i) => (i === datumKol ? -1 : rijen.reduce((s2, r) => s2 + (r[i] && r[i].t === 's' ? celTekst(r[i]).length : 0), 0)));
+  const notKol = tekstScore.indexOf(Math.max(...tekstScore));
+  // kolomtitels uit de eerste rij als die geen datum bevat
+  const kop = rijen[0] && !celNaarDatum(rijen[0][datumKol]) ? rijen[0].map(celTekst) : [];
+  Object.assign(notImport, { rijen, kolomLetters, kop, datumKol, notKol, modus: 'aanvullen' });
+  tekenNotImport();
+}
+
+function verwerkNotImport() {
+  const { rijen, datumKol, notKol } = notImport;
+  const perDag = {};
+  let zonderDatum = 0, leeg = 0;
+  rijen.forEach((r) => {
+    const d = celNaarDatum(r[datumKol]);
+    const t = celTekst(r[notKol]);
+    if (!d) { if (t) zonderDatum++; return; }
+    if (!t) { leeg++; return; }
+    perDag[d] = perDag[d] ? perDag[d] + '\n' + t : t;
+  });
+  return { perDag, zonderDatum, leeg };
+}
+
+function tekenNotImport() {
+  const el = document.getElementById('notimportvoorbeeld');
+  if (!notImport) { el.innerHTML = ''; return; }
+  const { kolomLetters, kop, datumKol, notKol, bladen, blad, modus } = notImport;
+  const { perDag, zonderDatum, leeg } = verwerkNotImport();
+  const datums = Object.keys(perDag).sort();
+  const alNotitie = datums.filter((d) => (data.dagen[d] && (data.dagen[d].notitie || '').trim())).length;
+  const kolNaam = (i) => `${kolomLetters[i]}${kop[i] ? ' – ' + escapeHtml(kop[i].slice(0, 25)) : ''}`;
+  const keuze = (id, gekozen) => `<select id="${id}">${kolomLetters.map((_, i) => `<option value="${i}" ${i === gekozen ? 'selected' : ''}>${kolNaam(i)}</option>`).join('')}</select>`;
+  el.innerHTML = `
+    <div class="importvelden">
+      ${bladen.length > 1 ? `<label class="veld">Blad<select id="ni-blad">${bladen.map((b) => `<option ${b === blad ? 'selected' : ''}>${escapeHtml(b)}</option>`).join('')}</select></label>` : ''}
+      <label class="veld">Kolom met de datum${keuze('ni-datum', datumKol)}</label>
+      <label class="veld">Kolom met de notitie${keuze('ni-notitie', notKol)}</label>
+    </div>
+    <div class="tegels" style="margin-top:12px">
+      <div class="tegel"><div class="lbl">Dagen met notitie</div><div class="getal">${datums.length}</div></div>
+      <div class="tegel"><div class="lbl">Periode</div><div class="getal" style="font-size:15px">${datums.length ? `${datumKort(datums[0])} ${datums[0].slice(0, 4)} – ${datumKort(datums[datums.length - 1])} ${datums[datums.length - 1].slice(0, 4)}` : '–'}</div></div>
+    </div>
+    <p class="klein">${zonderDatum ? `${zonderDatum} ${zonderDatum === 1 ? 'rij' : 'rijen'} met tekst maar zonder herkenbare datum ${zonderDatum === 1 ? 'wordt' : 'worden'} overgeslagen (bv. titels). ` : ''}${leeg ? `${leeg} ${leeg === 1 ? 'dag' : 'dagen'} zonder notitie. ` : ''}${alNotitie ? `<b>${alNotitie} ${alNotitie === 1 ? 'dag heeft' : 'dagen hebben'} al een notitie in de app.</b>` : ''}</p>
+    ${datums.length ? `<h3 class="subkop">Voorbeeld</h3>
+    <table class="importvoorbeeld"><tbody>${datums.slice(0, 5).map((d) => `<tr><td>${datumKort(d)} ${d.slice(0, 4)}</td><td>${escapeHtml(perDag[d].slice(0, 120))}${perDag[d].length > 120 ? '…' : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="klein" style="color:var(--rood)">Geen datums herkend. Kies een andere kolom voor de datum.</p>'}
+    ${alNotitie ? `
+    <label class="vink"><input type="radio" name="ni-modus" value="aanvullen" ${modus === 'aanvullen' ? 'checked' : ''}> Bestaande notities aanvullen (aanbevolen)</label>
+    <label class="vink"><input type="radio" name="ni-modus" value="vervangen" ${modus === 'vervangen' ? 'checked' : ''}> Bestaande notities vervangen</label>` : ''}
+    <div class="knoppen">
+      <button type="button" id="ni-annuleer">Annuleren</button>
+      <button type="button" class="primair" id="ni-importeer" ${datums.length ? '' : 'disabled'}>${datums.length} notities importeren</button>
+    </div>`;
+  const her = () => tekenNotImport();
+  const sb = document.getElementById('ni-blad'); if (sb) sb.addEventListener('change', () => { notImport.blad = sb.value; leesBlad(); });
+  document.getElementById('ni-datum').addEventListener('change', (e) => { notImport.datumKol = Number(e.target.value); her(); });
+  document.getElementById('ni-notitie').addEventListener('change', (e) => { notImport.notKol = Number(e.target.value); her(); });
+  el.querySelectorAll('[name=ni-modus]').forEach((r) => r.addEventListener('change', () => { notImport.modus = r.value; }));
+  document.getElementById('ni-annuleer').addEventListener('click', () => { notImport = null; tekenNotImport(); document.getElementById('notimportstatus').textContent = ''; });
+  document.getElementById('ni-importeer').addEventListener('click', () => {
+    const { perDag } = verwerkNotImport();
+    const vervangen = notImport.modus === 'vervangen';
+    let n = 0;
+    Object.entries(perDag).forEach(([d, t]) => {
+      const huidig = (dag(d).notitie || '').trim();
+      const nieuw = vervangen || !huidig ? t : huidig.includes(t) ? huidig : huidig + '\n' + t;
+      if (nieuw !== huidig) { zetDag(d, { notitie: nieuw }); n++; }
+    });
+    notImport = null; tekenNotImport();
+    document.getElementById('notimportstatus').textContent = `${n} dagen bijgewerkt ✓. Je vindt de notities bij elke dag, in Statistiek (woorden) en in de AI-tekst.`;
+  });
 }
 
 /* ------------------------------------------------------------------ */
