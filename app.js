@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.16.1';
+const VERSIE = '0.17.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -484,6 +484,7 @@ function tekenStats() {
       <div class="grafiek" id="g-verloop"></div>
       <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}${rijen.some((r) => r.med.length) ? '<span>◆ medicatie genomen</span>' : ''}${schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? '<span style="color:var(--accent)">▼ dosiswijziging</span>' : ''}</div>
       <p class="klein">Bolletjes hebben de kleur van hun blok. Tik op de grafiek voor details.</p>
+      <div id="concl-trend"></div>
     </div>
 
     <div class="kaart">
@@ -501,6 +502,7 @@ function tekenStats() {
       <h2>Per weekdag</h2>
       <div class="grafiek" id="g-weekdag"></div>
       <p class="klein">Gemiddelde dagscore per weekdag. Het getal onder de balk is het aantal dagen.</p>
+      <div id="concl-weekdag"></div>
     </div>
 
     <div class="kaart">
@@ -539,6 +541,8 @@ function tekenStats() {
   grafiekVerdeling(document.getElementById('g-verdeling'), perDeel);
   grafiekWeekdag(document.getElementById('g-weekdag'), ingevuld);
   tekenArtsVragen(rijen);
+  document.getElementById('concl-weekdag').innerHTML = conclusieVergelijking({ titel: 'Conclusie: weekend tegenover weekdagen', wat: 'je energie (daggemiddelde)', labelA: 'in het weekend', labelB: 'op weekdagen', a: ingevuld.filter((r) => weekdagIdx(r.datum) >= 5).map((r) => r.gem), b: ingevuld.filter((r) => weekdagIdx(r.datum) < 5).map((r) => r.gem), valkuilen: ['derde'] });
+  document.getElementById('concl-trend').innerHTML = conclusieTrend(rijen.map((r) => (reeksKeuze === 'gem' ? r.gem : r[reeksKeuze])));
   tekenSchemaStats(rijen);
   tekenMedStats(rijen, ingevuld);
   tekenSlaapStats(rijen, ingevuld);
@@ -588,7 +592,13 @@ function tekenWoorden(ingevuld) {
   const hoog = resultaten.filter((r) => r.verschil > 0).slice(0, 6);
   const laag = resultaten.filter((r) => r.verschil < 0).slice(-6).reverse();
   const lijst = (a) => a.length ? `<ol>${a.map((r) => `<li>${r.w} <span class="d">${r.verschil > 0 ? '+' : ''}${fmt(r.verschil)} · ${r.n}×</span></li>`).join('')}</ol>` : '<p class="klein">–</p>';
-  el.innerHTML = `<div class="woorden"><div><h3>Bij hogere energie</h3>${lijst(hoog)}</div><div><h3>Bij lagere energie</h3>${lijst(laag)}</div></div>`;
+  el.innerHTML = `<div class="woorden"><div><h3>Bij hogere energie</h3>${lijst(hoog)}</div><div><h3>Bij lagere energie</h3>${lijst(laag)}</div></div>`
+    + conclusieHTML({
+      titel: 'Conclusie over de woorden',
+      kern: `Er werden <b>${resultaten.length} woorden</b> vergeleken. Bij zoveel vergelijkingen duiken er altijd woorden op met een groot verschil, ook door toeval. Behandel deze lijst als ideeën om verder te bekijken (bv. als variabele bij Verbanden, waar je een betrouwbaarheidsinterval en p-waarde krijgt), niet als bevindingen.`,
+      punten: [`Woorden die op weinig dagen voorkomen (bv. 3 à 5 keer), geven onbetrouwbare verschillen.`],
+      valkuilen: ['meervoudig', 'woorden', 'omgekeerd', 'causaliteit', 'kleinN'],
+    });
 }
 
 const vergelijkRij = (lbl, a) => `<tr><td>${lbl}</td><td>${a.length}</td>${DELEN.map((d) => `<td>${fmt(gem(a.map((r) => r[d.key]).filter((v) => v != null)))}</td>`).join('')}<td><b>${fmt(gem(a.map((r) => r.gem)))}</b></td></tr>`;
@@ -628,7 +638,8 @@ function tekenMedStats(rijen, ingevuld, el = document.getElementById('medstats')
       <h3 class="subkop">Energie en medicatie</h3>
       <table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
         <tbody>${vergelijkRij('Dagen met', met)}${vergelijkRij('Dagen zonder', zonder)}${vergelijkRij('Dag erna', dagNa)}</tbody></table>
-      <p class="klein">Let op: medicatie neem je vaak <i>omdat</i> je je minder goed voelt. Lagere scores op die dagen zeggen dus niet dat de medicatie je energie verlaagt. De rij “Dag erna” helpt om het verloop te zien.</p>
+      ${conclusieVergelijking({ titel: 'Conclusie: energie op dagen met medicatie indien nodig', wat: 'je energie (daggemiddelde)', labelA: 'met medicatie', labelB: 'zonder', a: met.map((r) => r.gem), b: zonder.map((r) => r.gem), valkuilen: ['indicatie', 'derde', 'omgekeerd'] })}
+      ${conclusieVergelijking({ titel: 'Conclusie: de dag erna', wat: 'je energie (daggemiddelde)', labelA: 'na een dag met medicatie', labelB: 'zonder medicatie de dag ervoor', a: dagNa.map((r) => r.gem), b: zonder.filter((r) => !dagNa.includes(r)).map((r) => r.gem), valkuilen: ['indicatie', 'derde', 'regressie'] })}
     </div>`;
 }
 
@@ -1172,6 +1183,7 @@ function tekenAlcStats(rijen, ingevuld, el = document.getElementById('alcstats')
       <table><thead><tr><th>Vorige dag</th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
         <tbody>${G.map(([l, f]) => vergelijkRij(l, groepNa(f))).join('')}</tbody></table>
       <p class="klein kennisnoot">Volgens de literatuur verstoort alcohol vooral de tweede helft van de nacht. Een effect is dus vooral de dag erna te verwachten. Zie de kennisfiche bij Meer.</p>
+      ${conclusieVergelijking({ titel: 'Conclusie: energie de dag na alcohol', wat: 'je energie (daggemiddelde)', labelA: 'na een dag met alcohol', labelB: 'na een dag zonder alcohol', a: groepNa((a) => a > 0).map((r) => r.gem), b: groepNa((a) => a === 0).map((r) => r.gem), valkuilen: ['derde', 'omgekeerd'] })}
     </div>`;
 }
 
@@ -1226,6 +1238,7 @@ function tekenSlaapStats(rijen, ingevuld, el = document.getElementById('slaapsta
       <h3 class="subkop">Energie na een nacht met slaapscore…</h3>
       <table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
         <tbody>${G.map(([l, f]) => vergelijkRij(l, paren.filter((x) => f(x.sl)))).join('')}</tbody></table>
+      ${(() => { const pa = paarAnalyse({ key: 'sl', vals: rijen.map((x) => x.sl) }, { key: 'gem', vals: rijen.map((x) => x.gem) }, 'pearson'); return conclusieCorrelatie({ titel: 'Conclusie: slaap en energie', ...pa, methode: 'pearson', aLabel: 'Je slaapscore', bLabel: 'je energie die dag', vertraagd: true, valkuilen: ['derde', 'zelfrapportage', 'omgekeerd'] }); })()}
       ${naAlc.length + naMed.length + naLang.length ? `
       <h3 class="subkop">Slaap na een dag met…</h3>
       <table><thead><tr><th>Vorige dag</th><th>nachten</th><th>gem. slaap</th></tr></thead>
@@ -1302,6 +1315,8 @@ function tekenWerkStats(rijen, ingevuld, el = document.getElementById('werkstats
       <h3 class="subkop">Energie de dag erna</h3>
       <table><thead><tr><th>Vorige dag</th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
         <tbody>${G.map(([l, f]) => vergelijkRij(l, erna(f))).join('')}</tbody></table>
+      ${conclusieVergelijking({ titel: 'Conclusie: energie op werkdagen', wat: 'je energie (daggemiddelde)', labelA: 'met werk', labelB: 'vrij', a: zelfde((a) => a > 0).map((r) => r.gem), b: zelfde((a) => a === 0).map((r) => r.gem), valkuilen: ['omgekeerd', 'derde'] })}
+      ${conclusieVergelijking({ titel: 'Conclusie: de dag na een werkdag', wat: 'je energie (daggemiddelde)', labelA: 'na een werkdag', labelB: 'na een vrije dag', a: erna((a) => a > 0).map((r) => r.gem), b: erna((a) => a === 0).map((r) => r.gem), valkuilen: ['derde'] })}
       ${volleWeken.length >= 2 ? `
       <h3 class="subkop">Uren per week en energie die week</h3>
       <table><thead><tr><th>Uren in de week</th><th>weken</th><th>gem. energie</th></tr></thead>
@@ -1543,6 +1558,18 @@ function tekenSchemaStats(rijen, el = document.getElementById('schemastats')) {
       <p class="klein">Gemiddelde dagscore. "d 1–7" is de wijzigingsdag en de 6 dagen erna. Het kleine getal is het aantal dagen met een score. Andere wijzigingen, alcohol of gebeurtenissen in dezelfde periode kunnen meespelen.<span class="kennisnoot"> Diazepam werkt lang na, dus kijk zeker ook naar week 2–4 (zie de kennisfiche).</span></p>` : ''}
     </div>`;
   el.querySelectorAll('[data-dosis]').forEach((h) => grafiekDosis(h, rijen, h.dataset.dosis));
+  // conclusie voor elke wijziging met voldoende gegevens: 14 dagen ervoor tegenover dag 1 tot 28 erna
+  const gemVan = (a, b) => dagenTussen(a, b).map((d) => data.dagen[d]).filter((e) => e && dagGemiddelde(e) != null).map(dagGemiddelde);
+  const k = el.querySelector('.kaart');
+  wijzigingen.filter((w) => vorigeDosis(w) != null).forEach((w) => {
+    const v = vorigeDosis(w);
+    k.insertAdjacentHTML('beforeend', conclusieVergelijking({
+      titel: `Conclusie: ${w.middel} ${fmtGetal(v)} → ${fmtGetal(w.dosis)} ${w.eenheid} op ${datumKort(w.datum)}`,
+      wat: 'je energie (daggemiddelde)', labelA: 'in de 4 weken na de wijziging', labelB: 'in de 2 weken ervoor',
+      a: gemVan(w.datum, plusDagen(w.datum, 27)), b: gemVan(plusDagen(w.datum, -14), plusDagen(w.datum, -1)),
+      valkuilen: ['regressie', 'verwachting', 'derde', 'trend'],
+    }));
+  });
 }
 
 /* Trapgrafiek van de dagdosis over dezelfde periode als de andere grafieken */
@@ -1806,14 +1833,30 @@ function alleVariabelen(rijen) {
     { key: 'wk', label: 'Werkuren', kort: 'Werk', f: (r) => r.wk },
     { key: 'alc', label: 'Alcohol (eenheden)', kort: 'Alcohol', f: (r) => r.alc },
     { key: 'prn', label: 'Medicatie indien nodig (aantal innames)', kort: 'Med. i.n.', f: (r) => (heeftIets(r) ? r.med.length : null) },
-    ...[...new Set(schemaLijst().map((w) => w.middel))].map((m) => ({ key: 'dos:' + m, label: `${m} (dagdosis)`, kort: m, f: (r) => { const w = dosisOp(m, r.datum); return w ? w.dosis : null; } })),
+    ...[...new Set(rijen.flatMap((r) => r.med.map((m) => m.naam)))].map((naam) => ({ key: 'prn:' + naam, label: `${naam} (innames indien nodig)`, kort: naam, f: (r) => (heeftIets(r) ? r.med.filter((m) => m.naam === naam).length : null) })),
+    ...[...new Set(schemaLijst().map((w) => w.middel))].map((m) => ({ key: 'dos:' + m, label: `${m} (dagdosis)`, kort: m + ' dosis', f: (r) => { const w = dosisOp(m, r.datum); return w ? w.dosis : null; } })),
+    { key: 'weekend', label: 'Weekend (1 = zaterdag/zondag)', kort: 'Weekend', f: (r) => (heeftIets(r) ? (weekdagIdx(r.datum) >= 5 ? 1 : 0) : null) },
+    { key: 'vrij', label: 'Vrije dag (1 = 0 werkuren)', kort: 'Vrije dag', f: (r) => (r.wk == null ? null : r.wk === 0 ? 1 : 0) },
   ];
-  // vaste variabelen altijd tonen (zonder gegevens grijs), vaste medicatie alleen als ze in het schema staat
+  const o = verbandOpties();
+  (o.woorden || []).forEach((w) => lijst.push({ key: 'w:' + w, label: `Notitie bevat "${w}"`, kort: `"${w}"`, eigen: 'woord', f: (r) => (r.notitie.trim() ? (r.notitie.toLowerCase().includes(w) ? 1 : 0) : null) }));
+  // eigen combinaties: gemiddelde van standaardscores (z) van de onderdelen, alleen op dagen waarop alle onderdelen ingevuld zijn
+  (o.mixen || []).forEach((mix) => {
+    const delen = mix.delen.map((k) => lijst.find((v) => v.key === k)).filter(Boolean);
+    if (delen.length < 2) return;
+    const stats = delen.map((v) => { const w = rijen.map(v.f).filter((x) => x != null); return { m: gem(w), s: sd(w) || 1 }; });
+    const perDatum = {};
+    rijen.forEach((r) => { const z = delen.map((v, i) => { const x = v.f(r); return x == null ? null : (x - stats[i].m) / stats[i].s; }); if (z.every((x) => x != null)) perDatum[r.datum] = gem(z); });
+    lijst.push({ key: 'mix:' + mix.naam, label: `${mix.naam} (combinatie: ${delen.map((v) => v.kort).join(' + ')})`, kort: mix.naam, eigen: 'mix', f: (r) => perDatum[r.datum] ?? null });
+  });
+  // vaste variabelen altijd tonen (zonder gegevens grijs)
   return lijst.map((v) => ({ ...v, leeg: !rijen.some((r) => v.f(r) != null) }));
 }
 function verbandOpties() {
   const inst = instellingen();
   if (!inst.verbanden) inst.verbanden = { vars: ['gem', 'sl', 'wk', 'alc', 'prn'], methode: 'pearson', vertraging: false };
+  if (!inst.verbanden.woorden) inst.verbanden.woorden = [];
+  if (!inst.verbanden.mixen) inst.verbanden.mixen = [];
   // slaap en alcohol standaard mee aanvinken (eenmalig, ook voor bestaande instellingen)
   if (!inst.verbanden.slaapAlcohol) { ['sl', 'alc'].forEach((k) => { if (!inst.verbanden.vars.includes(k)) inst.verbanden.vars.push(k); }); inst.verbanden.slaapAlcohol = true; }
   return inst.verbanden;
@@ -1859,7 +1902,7 @@ function berekenVerbanden(rijen) {
   const reeksen = [];
   gekozen.forEach((v) => {
     reeksen.push({ ...v, vals: rijen.map((r) => v.f(r)) });
-    if (o.vertraging && !ENERGIE_VARS.includes(v.key)) reeksen.push({ ...v, key: v.key + '@1', label: v.label + ' – vorige dag', kort: v.kort + ' (−1 d)', vals: rijen.map((r, i) => (i > 0 ? v.f(rijen[i - 1]) : null)) });
+    if (o.vertraging) reeksen.push({ ...v, key: v.key + '@1', label: v.label + ' – vorige dag', kort: v.kort + ' (−1 d)', vals: rijen.map((r, i) => (i > 0 ? v.f(rijen[i - 1]) : null)) });
   });
   const paren = [];
   const matrix = reeksen.map((a, i) => reeksen.map((b, j) => {
@@ -1872,6 +1915,66 @@ function berekenVerbanden(rijen) {
   return { o, beschikbaar, reeksen, matrix, paren };
 }
 
+function conclusieTrend(waarden) {
+  const t = Stat.trend(waarden);
+  if (!t) return conclusieHTML({ titel: 'Conclusie: verloop in de tijd', kern: 'Nog te weinig dagen om een trend te bepalen (minstens 10 nodig).', valkuilen: ['kleinN'] });
+  const per30 = t.helling * 30, ac = Stat.autocor(waarden);
+  const kern = Math.abs(per30) < 0.3
+    ? `Over deze periode is er <b>geen duidelijke stijgende of dalende trend</b> (${per30 >= 0 ? '+' : ''}${fmt(per30, 1)} punten per 30 dagen).`
+    : `Je energie <b>${per30 > 0 ? 'stijgt' : 'daalt'}</b> over deze periode gemiddeld met <b>${fmt(Math.abs(per30), 1)} punten per 30 dagen</b> (r = ${fmt(t.r, 2)}, p ${pIs(t.p)}).`;
+  const punten = [`Gebaseerd op ${t.n} dagen met een rechte trendlijn; een trend kan ook golvend of tijdelijk zijn (bekijk de stippellijn van het 7-daags gemiddelde).`];
+  if (ac != null) punten.push(`Opeenvolgende dagen hangen samen (autocorrelatie r = ${fmt(ac, 2)})${ac > 0.3 ? ': de echte onzekerheid is groter dan de p-waarde suggereert' : ''}.`);
+  return conclusieHTML({ titel: 'Conclusie: verloop in de tijd', kern, punten, valkuilen: ['autocorrelatie', 'derde', 'ontbrekend', 'zelfrapportage'] });
+}
+
+// Volledige analyse van één paar: r, n, p, BI, controle op tijdstrend en vergelijking met de andere methode
+function paarAnalyse(a, b, methode) {
+  const x = [], y = [], t = [];
+  a.vals.forEach((v, i) => { if (v != null && b.vals[i] != null) { x.push(v); y.push(b.vals[i]); t.push(i); } });
+  const n = x.length;
+  if (n < 5) return { r: null, n };
+  const rank = methode === 'spearman';
+  const X = rank ? rangen(x) : x, Y = rank ? rangen(y) : y, T = rank ? rangen(t) : t;
+  const r = pearson(X, Y);
+  if (r == null) return { r: null, n, constant: true };
+  const z = Math.atanh(Math.max(-0.999999, Math.min(0.999999, r))) * Math.sqrt(n - 3);
+  const rxt = pearson(X, T), ryt = pearson(Y, T);
+  return {
+    r, n, x, y, p: 2 * (1 - Stat.phi(Math.abs(z))), ci: Stat.ciR(r, n),
+    rTijd: rxt != null && ryt != null ? Stat.partieel(r, rxt, ryt) : null,
+    rAndere: rank ? pearson(x, y) : pearson(rangen(x), rangen(y)),
+  };
+}
+function valkuilenVoor(vars) {
+  const k = vars.map((v) => v.key.replace(/@1$/, ''));
+  const uit = ['derde', 'zelfrapportage'];
+  if (k.some((x) => x === 'prn' || x.startsWith('prn:'))) uit.push('indicatie');
+  if (k.some((x) => x.startsWith('dos:'))) uit.push('bereik', 'verwachting', 'regressie');
+  if (k.some((x) => x.startsWith('w:'))) uit.push('woorden');
+  if (k.some((x) => x === 'weekend' || x === 'vrij')) uit.push('derde');
+  return uit;
+}
+function conclusieVerbanden(geldig, reeksen, o, dagen) {
+  const m = geldig.length;
+  if (!m) return conclusieHTML({ kern: 'Nog te weinig dagen waarop de gekozen variabelen samen ingevuld zijn om conclusies te trekken.', valkuilen: ['kleinN'] });
+  const sig = geldig.filter((x) => x.p < 0.05);
+  const drempel = 0.05 / m;
+  const sigB = geldig.filter((x) => x.p < drempel);
+  const top = geldig[0];
+  const vk = ['causaliteit', 'derde', 'autocorrelatie', 'zelfrapportage', ...valkuilenVoor(reeksen)];
+  if (m > 3) vk.push('meervoudig');
+  if (geldig.slice(0, 3).some((x) => !x.a.key.endsWith('@1') && !x.b.key.endsWith('@1'))) vk.push('omgekeerd');
+  if (geldig.slice(0, 3).some((x) => x.rTijd != null && Math.abs(x.rTijd) < Math.abs(x.r) - 0.1)) vk.push('trend');
+  if (geldig.slice(0, 3).some((x) => x.n < 30)) vk.push('kleinN');
+  if (geldig.some((x) => x.n < dagen * 0.6)) vk.push('ontbrekend');
+  const kern = `Er zijn <b>${m} paren</b> getest. ${sig.length} ${sig.length === 1 ? 'heeft' : 'hebben'} p &lt; 0,05; door toeval alleen verwacht je er ongeveer ${fmt(m * 0.05, 1)}. Na de strengere Bonferroni-correctie voor ${m} vergelijkingen (p &lt; ${fmt(drempel, 4)}) ${sigB.length === 1 ? 'blijft er 1 over' : `blijven er ${sigB.length} over`}. `
+    + (Math.abs(top.r) < 0.1 ? 'Geen enkel verband is noemenswaardig.' : `Het sterkste verband is <b>${escapeHtml(top.a.kort)} × ${escapeHtml(top.b.kort)}</b>: ${rSterkte(top.r)} ${top.r >= 0 ? 'positief' : 'negatief'} verband (r = ${fmt(top.r, 2)}).`)
+    + (sigB.length === 0 ? ' Geen enkel verband is sterk genoeg om toeval met zekerheid uit te sluiten: beschouw alles als aanwijzing, niet als bevinding.' : '');
+  const punten = geldig.slice(0, 3).map((x) => `<b>${escapeHtml(x.a.kort)} × ${escapeHtml(x.b.kort)}</b>: r = ${fmt(x.r, 2)}, 95%-BI ${fmtCI(x.ci)}, n = ${x.n}, p ${pIs(x.p)}${x.p < drempel ? ' (blijft na Bonferroni)' : ''}${x.rTijd != null ? `; na correctie voor tijdstrend r = ${fmt(x.rTijd, 2)}` : ''}.`);
+  punten.push(`Het grootste deel van de schommelingen blijft onverklaard: zelfs r = ${fmt(Math.abs(top.r), 2)} verklaart slechts ${fmtPct(top.r * top.r)} van de variatie (r²).`);
+  return conclusieHTML({ titel: 'Conclusie over deze verbanden', kern, punten, valkuilen: vk });
+}
+
 let verbandPaar = null;
 function tekenVerbanden(rijen, el = document.getElementById('verbandkaart'), rapport = false) {
   if (!el) return;
@@ -1879,13 +1982,37 @@ function tekenVerbanden(rijen, el = document.getElementById('verbandkaart'), rap
   const methodeNaam = o.methode === 'spearman' ? 'Spearman (rangorde)' : 'Pearson (lineair)';
   const genoeg = reeksen.length >= 2;
   // paren van twee energievariabelen hangen vanzelf samen (het daggemiddelde bevat de dagdelen): niet in de ranglijst
-  const geldig = paren.filter((x) => x.r != null && !(ENERGIE_VARS.includes(x.a.key) && ENERGIE_VARS.includes(x.b.key)));
+  const basisKey = (k) => k.replace(/@1$/, '');
+  const geldig = paren.filter((x) => x.r != null && !(ENERGIE_VARS.includes(basisKey(x.a.key)) && ENERGIE_VARS.includes(basisKey(x.b.key)) && !x.a.key.endsWith('@1') && !x.b.key.endsWith('@1')));
+  // niet in de ranglijst: een combinatie met haar eigen onderdelen, en twee variabelen die allebei van de vorige dag zijn (herhaalt het verband van dezelfde dag)
+  const mixDelen = Object.fromEntries((o.mixen || []).map((m) => ['mix:' + m.naam, m.delen]));
+  const zitIn = (mix, ander) => (mixDelen[basisKey(mix)] || []).includes(basisKey(ander));
+  for (let i = geldig.length - 1; i >= 0; i--) {
+    const x = geldig[i];
+    if (zitIn(x.a.key, x.b.key) || zitIn(x.b.key, x.a.key) || (x.a.key.endsWith('@1') && x.b.key.endsWith('@1'))) geldig.splice(i, 1);
+  }
+  geldig.forEach((x) => Object.assign(x, paarAnalyse(x.a, x.b, o.methode)));
+  // rangschikken op de zekerheid van het verband: de grens van het 95%-BI die het dichtst bij 0 ligt (0 als het interval 0 bevat)
+  const zeker = (x) => (!x.ci ? 0 : x.ci[0] > 0 ? x.ci[0] : x.ci[1] < 0 ? -x.ci[1] : 0);
+  geldig.sort((x, y) => zeker(y) - zeker(x) || Math.abs(y.r) - Math.abs(x.r));
   el.innerHTML = `
     <h2>Verbanden tussen variabelen</h2>
     ${rapport ? `<p class="klein" style="margin-top:0">Methode: ${methodeNaam}${o.vertraging ? ', met vertraging van één dag' : ''}. Variabelen: ${reeksen.map((v) => escapeHtml(v.label)).join(', ')}.</p>` : `
     <p class="klein" style="margin-top:0">Kies twee of meer variabelen. De app berekent voor elk paar de correlatiecoëfficiënt r (−1 tot +1) over de gekozen periode, met alleen de dagen waarop beide zijn ingevuld.</p>
     <div class="varkeuze">${beschikbaar.map((v) => `<label class="vink${v.leeg ? ' grijs' : ''}"><input type="checkbox" data-var="${escapeHtml(v.key)}" ${o.vars.includes(v.key) ? 'checked' : ''} ${v.leeg ? 'disabled' : ''}> ${escapeHtml(v.label)}${v.leeg ? ' <span class="klein">(nog geen gegevens in deze periode)</span>' : ''}</label>`).join('')}</div>
-    <label class="vink"><input type="checkbox" id="vb-vertraging" ${o.vertraging ? 'checked' : ''}> Ook de vorige dag meenemen (bv. alcohol of werk van gisteren)</label>
+    <details class="vb-extra"><summary>+ Woord uit je notities als variabele</summary>
+      <p class="klein">Bv. "hoofdpijn" of "sport": de app maakt een variabele die 1 is op dagen waarop je notitie dat woord bevat, en 0 op dagen met een notitie zonder dat woord.</p>
+      <div class="nieuwrij"><input type="text" id="vb-woord" placeholder="woord of stukje tekst"><button type="button" id="vb-woordplus">Toevoegen</button></div>
+      ${o.woorden.length ? `<div class="chips wrap" style="margin-top:8px">${o.woorden.map((w, i) => `<button type="button" class="aan" data-wegwoord="${i}">"${escapeHtml(w)}" ✕</button>`).join('')}</div>` : ''}
+    </details>
+    <details class="vb-extra"><summary>+ Eigen combinatie (variabelen mixen)</summary>
+      <p class="klein">Combineer twee of meer variabelen tot één nieuwe, bv. "belasting" = werkuren + alcohol. De onderdelen worden eerst omgezet naar standaardscores (z), zodat verschillende eenheden even zwaar wegen; de combinatie is hun gemiddelde.</p>
+      <input type="text" id="vb-mixnaam" placeholder="naam, bv. belasting" style="width:100%;margin-top:6px">
+      <div class="varkeuze">${beschikbaar.filter((v) => !v.leeg && v.eigen !== 'mix').map((v) => `<label class="vink"><input type="checkbox" data-mixdeel="${escapeHtml(v.key)}"> ${escapeHtml(v.label)}</label>`).join('')}</div>
+      <div class="knoppen"><button type="button" id="vb-mixplus">Combinatie toevoegen</button></div>
+      ${o.mixen.length ? `<div class="chips wrap" style="margin-top:8px">${o.mixen.map((m, i) => `<button type="button" class="aan" data-wegmix="${i}">${escapeHtml(m.naam)} ✕</button>`).join('')}</div>` : ''}
+    </details>
+    <label class="vink"><input type="checkbox" id="vb-vertraging" ${o.vertraging ? 'checked' : ''}> Ook de vorige dag meenemen (bv. alcohol, werk of energie van gisteren)</label>
     <label class="veld">Methode<select id="vb-methode"><option value="pearson" ${o.methode !== 'spearman' ? 'selected' : ''}>Pearson (lineair verband)</option><option value="spearman" ${o.methode === 'spearman' ? 'selected' : ''}>Spearman (rangorde, robuuster bij scores en uitschieters)</option></select></label>`}
     ${genoeg ? `
       <section>
@@ -1896,13 +2023,13 @@ function tekenVerbanden(rijen, el = document.getElementById('verbandkaart'), rap
       </section>
       <section>
       <h3 class="subkop">Sterkste verbanden</h3>
-      <p class="klein" style="margin-top:0">Paren van twee energievariabelen staan niet in deze lijst: die hangen vanzelf samen.</p>
+      <p class="klein" style="margin-top:0">Gerangschikt op hoe zeker het verband is (de ondergrens van het 95%-betrouwbaarheidsinterval), niet alleen op de grootte van r: zo komen onzekere resultaten met weinig dagen niet bovenaan. Niet in deze lijst: paren van twee energievariabelen, een combinatie met haar eigen onderdelen, en paren die allebei van de vorige dag zijn. Die hangen vanzelf samen.</p>
       ${geldig.length ? `<table class="vbtabel"><thead><tr><th>Paar</th><th>r</th><th>n</th><th>p</th></tr></thead><tbody>${geldig.slice(0, rapport ? 10 : 8).map((x, i) => `
         <tr data-paar="${i}"><td>${escapeHtml(x.a.kort)} × ${escapeHtml(x.b.kort)}<div class="klein" style="margin:0">${sterkteTekst(x.r)} ${x.r >= 0 ? 'positief' : 'negatief'}</div></td>
         <td><span class="rstip" style="background:${corKleur(x.r)}"></span>${fmt(x.r, 2)}</td><td>${x.n}</td><td>${fmtP(x.p)}</td></tr>`).join('')}</tbody></table>` : '<p class="klein">Nog te weinig dagen waarop beide variabelen zijn ingevuld (minstens 5 nodig).</p>'}
       </section>
+      <section id="vb-conclusie"></section>
       <div id="vb-spreiding"></div>
-      <p class="klein">Lees met voorzichtigheid: een correlatie toont samenhang, geen oorzaak. Bij veel paren lijkt er vanzelf af en toe iets "significant" door toeval. Opeenvolgende dagen lijken op elkaar, waardoor p-waarden te gunstig kunnen uitvallen. Gebruik dit om vragen te stellen, niet om conclusies te trekken.</p>
       ${rapport ? '' : '<div class="knoppen"><button type="button" id="vb-pdf">PDF van deze analyse</button></div><p class="status" id="vb-status"></p>'}`
     : '<p class="klein">Vink minstens twee variabelen aan.</p>'}`;
 
@@ -1912,23 +2039,39 @@ function tekenVerbanden(rijen, el = document.getElementById('verbandkaart'), rap
     }));
     el.querySelector('#vb-vertraging').addEventListener('change', (e) => { o.vertraging = e.target.checked; bewaar(); verbandPaar = null; tekenVerbanden(rijen, el); });
     el.querySelector('#vb-methode').addEventListener('change', (e) => { o.methode = e.target.value; bewaar(); tekenVerbanden(rijen, el); });
+    el.querySelector('#vb-woordplus').addEventListener('click', () => {
+      const w = el.querySelector('#vb-woord').value.trim().toLowerCase();
+      if (!w || o.woorden.includes(w)) return;
+      o.woorden.push(w); o.vars.push('w:' + w); bewaar(); tekenVerbanden(rijen, el);
+    });
+    el.querySelectorAll('[data-wegwoord]').forEach((b) => b.addEventListener('click', () => { const w = o.woorden[Number(b.dataset.wegwoord)]; o.woorden.splice(Number(b.dataset.wegwoord), 1); o.vars = o.vars.filter((k) => k !== 'w:' + w); bewaar(); tekenVerbanden(rijen, el); }));
+    el.querySelector('#vb-mixplus').addEventListener('click', () => {
+      const naam = el.querySelector('#vb-mixnaam').value.trim();
+      const delen = [...el.querySelectorAll('[data-mixdeel]')].filter((c) => c.checked).map((c) => c.dataset.mixdeel);
+      if (!naam || delen.length < 2) { alert('Geef de combinatie een naam en kies minstens twee variabelen.'); return; }
+      if (o.mixen.some((m) => m.naam === naam)) { alert('Er bestaat al een combinatie met die naam.'); return; }
+      o.mixen.push({ naam, delen }); o.vars.push('mix:' + naam); bewaar(); tekenVerbanden(rijen, el);
+    });
+    el.querySelectorAll('[data-wegmix]').forEach((b) => b.addEventListener('click', () => { const m = o.mixen[Number(b.dataset.wegmix)]; o.mixen.splice(Number(b.dataset.wegmix), 1); o.vars = o.vars.filter((k) => k !== 'mix:' + m.naam); bewaar(); tekenVerbanden(rijen, el); }));
   }
   if (!genoeg) return;
+  el.querySelector('#vb-conclusie').innerHTML = conclusieVerbanden(geldig, reeksen, o, rijen.length);
   grafiekMatrix(el.querySelector('#vb-matrix'), reeksen, matrix, rapport ? null : (i, j) => { verbandPaar = [reeksen[i].key, reeksen[j].key]; tekenSpreiding(); });
   const tekenSpreiding = () => {
     const doel = el.querySelector('#vb-spreiding');
     doel.innerHTML = '';
     const lijst = rapport ? geldig.slice(0, 3) : (() => {
-      if (verbandPaar) { const a = reeksen.find((v) => v.key === verbandPaar[0]), b = reeksen.find((v) => v.key === verbandPaar[1]); if (a && b) return [{ a, b, ...correlatie(a.vals, b.vals, o.methode) }]; }
+      if (verbandPaar) { const a = reeksen.find((v) => v.key === verbandPaar[0]), b = reeksen.find((v) => v.key === verbandPaar[1]); if (a && b) return [{ a, b, ...paarAnalyse(a, b, o.methode) }]; }
       return geldig.slice(0, 1);
     })();
     lijst.forEach((x) => {
       if (x.r == null || !x.x) return;
       const blok = document.createElement('div');
-      blok.innerHTML = `<h3 class="subkop">${escapeHtml(x.a.label)} × ${escapeHtml(x.b.label)}</h3><p class="klein" style="margin:0">r = ${fmt(x.r, 2)} (${sterkteTekst(x.r)}), n = ${x.n} dagen, p = ${fmtP(x.p)}</p>`;
+      blok.innerHTML = `<h3 class="subkop">${escapeHtml(x.a.label)} × ${escapeHtml(x.b.label)}</h3><p class="klein" style="margin:0">r = ${fmt(x.r, 2)} (${sterkteTekst(x.r)}), n = ${x.n} dagen, p ${pIs(x.p)}</p>`;
       const g = document.createElement('div'); g.className = 'grafiek'; blok.appendChild(g);
       doel.appendChild(blok);
       grafiekSpreiding(g, x);
+      blok.insertAdjacentHTML('beforeend', conclusieCorrelatie({ titel: 'Conclusie over dit paar', ...x, methode: o.methode, aLabel: x.a.label, bLabel: x.b.label, vertraagd: x.a.key.endsWith('@1') || x.b.key.endsWith('@1'), valkuilen: valkuilenVoor([x.a, x.b]) }));
     });
   };
   tekenSpreiding();

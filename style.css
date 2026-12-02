@@ -358,3 +358,16 @@ body.lees #slaapkaart .slaaprij button:not(.aan) { opacity: .35; }
 .vbtabel tr[data-paar] { cursor: pointer; }
 .vbtabel td:first-child { white-space: normal; }
 .vink.grijs { color: var(--zacht); }
+.conclusie { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--bg); border-left: 4px solid var(--accent); }
+.conclusie-kop { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.conclusie-kern { margin: 0; font-size: 14px; }
+.conclusie-punten { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--zacht); }
+.conclusie-punten li { margin-bottom: 4px; }
+.conclusie-valkuilen { margin-top: 10px; }
+.conclusie-valkuilen summary { font-size: 13px; font-weight: 600; color: #b4561f; }
+@media (prefers-color-scheme: dark) { .conclusie-valkuilen summary { color: #f0a066; } }
+.conclusie-valkuilen ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--zacht); }
+.conclusie-valkuilen li { margin-bottom: 5px; }
+.vb-extra { margin: 8px 0; }
+.vb-extra summary { font-size: 14px; }
+#rapport .conclusie { break-inside: avoid; }
