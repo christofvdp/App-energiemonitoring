@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.5.0';
+const VERSIE = '0.5.1';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -1005,7 +1005,8 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
     const d = JSON.parse(await f.text());
     if (!d || typeof d.dagen !== 'object') throw new Error('Dit is geen geldig backupbestand.');
     const n = Object.keys(d.dagen).length;
-    const keuze = confirm(`Bestand met ${n} dagen gevonden.\n\nOK = samenvoegen met wat er nu staat. Scores uit het bestand vullen aan of vervangen, notities en medicatie worden toegevoegd. Niets wordt gewist.\nAnnuleren = niets doen.`);
+    const ns = ((d.instellingen || {}).schema || []).length;
+    const keuze = confirm(`Bestand met ${n} dagen${ns ? ` en ${ns} medicatiewijzigingen` : ''} gevonden.\n\nOK = samenvoegen met wat er nu staat. Scores uit het bestand vullen aan of vervangen, notities en medicatie worden toegevoegd. Niets wordt gewist.\nAnnuleren = niets doen.`);
     if (!keuze) return;
     for (const s in d.dagen) data.dagen[s] = voegDagSamen(data.dagen[s], d.dagen[s]);
     if (d.instellingen) {
@@ -1016,7 +1017,7 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
       (d.instellingen.schema || []).forEach((w) => { if (!inst.schema.some((x) => x.id === w.id || (x.datum === w.datum && x.middel === w.middel))) inst.schema.push(w); });
     }
     bewaar(); tekenMeer();
-    st.textContent = `${n} dagen teruggezet ✓`;
+    st.textContent = `${n} dagen${ns ? ` en ${ns} medicatiewijzigingen` : ''} teruggezet ✓`;
   } catch (e) {
     st.textContent = 'Terugzetten mislukt: ' + e.message;
   }
