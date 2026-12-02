@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.12.0';
+const VERSIE = '0.13.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -1048,11 +1048,39 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
   }
 });
 
+// Alles wissen kan alleen na het intikken van een willekeurige code van 6 cijfers.
 document.getElementById('wisalles').addEventListener('click', () => {
-  if (!confirm('Weet je zeker dat je ALLE scores en notities wilt wissen? Dit kan niet ongedaan gemaakt worden.')) return;
-  if (!confirm('Laatste kans: heb je een backup? Alles wissen?')) return;
-  data = { versie: 1, dagen: {}, meta: {}, instellingen: data.instellingen };
-  bewaar(); tekenMeer();
+  if (leesmodus) return;
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
+  const lb = eigenData.meta && eigenData.meta.laatsteBackup;
+  const n = Object.keys(eigenData.dagen).length;
+  const el = document.getElementById('wisbevestig');
+  document.getElementById('wisalles').hidden = true;
+  el.innerHTML = `
+    <div class="wisvak">
+      <p><b>Je staat op het punt ${n} dagen met scores, notities, medicatie, alcohol en werkuren te wissen.</b> Dit kan niet ongedaan gemaakt worden.</p>
+      <p class="klein">${lb ? `Je laatste backup: ${new Date(lb).toLocaleString('nl-BE')}.` : '<b>Je hebt nog nooit een backup gemaakt.</b>'} Maak eerst een backup als je je gegevens wilt bewaren.</p>
+      <p>Tik deze code over om te bevestigen:</p>
+      <div class="wiscode" aria-label="Bevestigingscode">${code.slice(0, 3)} ${code.slice(3)}</div>
+      <input type="text" id="wiscode-in" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="6 cijfers" aria-label="Code intikken">
+      <div class="knoppen">
+        <button type="button" id="wis-annuleer">Annuleren</button>
+        <button type="button" class="rood" id="wis-definitief" disabled>Definitief wissen</button>
+      </div>
+    </div>`;
+  const inp = document.getElementById('wiscode-in');
+  const knop = document.getElementById('wis-definitief');
+  const sluit = () => { el.innerHTML = ''; document.getElementById('wisalles').hidden = false; };
+  inp.addEventListener('input', () => { knop.disabled = inp.value.replace(/\D/g, '') !== code; });
+  inp.focus();
+  document.getElementById('wis-annuleer').addEventListener('click', sluit);
+  knop.addEventListener('click', () => {
+    if (inp.value.replace(/\D/g, '') !== code) return;
+    data = { versie: 1, dagen: {}, meta: eigenData.meta || {}, instellingen: eigenData.instellingen };
+    eigenData = data;
+    bewaar(); sluit(); tekenMeer();
+    document.getElementById('backupstatus').textContent = 'Alle dagen zijn gewist. Je instellingen (middelen, redenen, medicatieschema) zijn bewaard.';
+  });
 });
 
 /* Voorbeelddata om te testen */
