@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Energiedagboek</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Energie">
+  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#16171a" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="titel">Vandaag</h1>
+  </header>
+
+  <main>
+    <!-- ============ DAG ============ -->
+    <section id="view-dag" class="view actief">
+      <div class="datumnav">
+        <button class="ronde" id="vorige" aria-label="Vorige dag">‹</button>
+        <label class="datumlabel">
+          <span id="datumtekst"></span>
+          <input type="date" id="datumkiezer" aria-label="Kies datum">
+        </label>
+        <button class="ronde" id="volgende" aria-label="Volgende dag">›</button>
+      </div>
+      <button class="link" id="naarvandaag" hidden>Terug naar vandaag</button>
+
+      <div id="dagdelen"></div>
+
+      <div class="kaart">
+        <div class="kaartkop">
+          <h2>Notities</h2>
+          <span class="status" id="opgeslagen"></span>
+        </div>
+        <textarea id="notitie" rows="7" placeholder="Hoe was je dag? Wat deed je, wat at je, hoe sliep je, wat viel op…"></textarea>
+      </div>
+
+      <div class="kaart">
+        <h2>Laatste 14 dagen</h2>
+        <div id="minioverzicht" class="mini"></div>
+        <p class="klein">Tik op een dag om hem te openen. Elke dag toont VM / NM / AV van boven naar onder.</p>
+      </div>
+    </section>
+
+    <!-- ============ STATISTIEK ============ -->
+    <section id="view-stats" class="view">
+      <div class="periodekeuze" data-voor="stats"></div>
+      <div id="statsinhoud"></div>
+    </section>
+
+    <!-- ============ AI ============ -->
+    <section id="view-ai" class="view">
+      <div class="periodekeuze" data-voor="ai"></div>
+      <div class="kaart">
+        <h2>Analyse met Claude</h2>
+        <p class="klein">De app maakt een tekst met je gegevens en een analysevraag. Kopieer die en plak hem in de Claude-app. Je gegevens verlaten je iPhone pas als jij ze zelf plakt.</p>
+        <label class="vink"><input type="checkbox" id="ai-notities" checked> Notities meesturen</label>
+        <label class="veld">Eigen vraag of focus (optioneel)
+          <textarea id="ai-focus" rows="3" placeholder="Bv. Heeft sporten invloed op mijn avondenergie?"></textarea>
+        </label>
+        <div class="knoppen">
+          <button class="primair" id="ai-kopieer">Kopieer tekst</button>
+          <a class="knop" id="ai-open" href="https://claude.ai/new" target="_blank" rel="noopener">Open Claude</a>
+        </div>
+        <p class="status" id="ai-status"></p>
+        <details>
+          <summary>Bekijk de tekst die gekopieerd wordt</summary>
+          <pre id="ai-voorbeeld"></pre>
+        </details>
+      </div>
+    </section>
+
+    <!-- ============ INSTELLINGEN ============ -->
+    <section id="view-meer" class="view">
+      <div class="kaart">
+        <h2>Backup</h2>
+        <p class="klein">Je gegevens staan alleen op dit toestel. Maak regelmatig een backup en bewaar die in Bestanden of iCloud Drive.</p>
+        <div class="knoppen">
+          <button class="primair" id="exporteer">Backup maken</button>
+          <label class="knop">Backup terugzetten<input type="file" id="importeer" accept=".json,application/json" hidden></label>
+        </div>
+        <p class="status" id="backupstatus"></p>
+        <p class="klein" id="laatstebackup"></p>
+      </div>
+
+      <div class="kaart">
+        <h2>Kleurenschaal</h2>
+        <div id="legende" class="legende"></div>
+      </div>
+
+      <div class="kaart">
+        <h2>Uitproberen</h2>
+        <p class="klein">Vul de app met 60 dagen nepgegevens om de statistieken en grafieken te testen. Je eigen gegevens blijven bewaard en de nepgegevens kun je achteraf weer wissen.</p>
+        <div class="knoppen">
+          <button id="demo">Voorbeelddata laden</button>
+          <button id="demoweg">Voorbeelddata wissen</button>
+        </div>
+      </div>
+
+      <div class="kaart gevaar">
+        <h2>Alles wissen</h2>
+        <p class="klein">Verwijdert al je scores en notities van dit toestel.</p>
+        <button class="rood" id="wisalles">Alles wissen</button>
+      </div>
+
+      <p class="klein midden" id="versie"></p>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <button data-view="dag" class="actief"><span class="ico">●</span>Dag</button>
+    <button data-view="stats"><span class="ico">▤</span>Statistiek</button>
+    <button data-view="ai"><span class="ico">✦</span>AI</button>
+    <button data-view="meer"><span class="ico">⋯</span>Meer</button>
+  </nav>
+
+  <div id="tooltip" role="status" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
