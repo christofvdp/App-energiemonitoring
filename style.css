@@ -228,6 +228,12 @@ td { white-space: nowrap; } td:first-child { white-space: normal; }
 
 /* ---------- PDF-rapport ---------- */
 #rapport { display: none; }
+#rapport.render {
+  display: block; position: absolute; left: -10000px; top: 0; width: 760px; background: #fff; padding: 0;
+  --bg: #ffffff; --kaart: #ffffff; --tekst: #1c1c1e; --zacht: #5f5f66; --lijn: #d9d7d2; --accent: #2f5d8a; --rooster: #ecebe7;
+  color: #1c1c1e; font-size: 10.5pt; line-height: 1.35;
+}
+#rapport.render > *, #rapport.render > div > * { padding-bottom: 2px; }
 @page { size: A4; margin: 14mm 12mm; }
 @media print {
   body > *:not(#rapport) { display: none !important; }

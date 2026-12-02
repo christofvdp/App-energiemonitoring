@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.5.1';
+const VERSIE = '0.6.0';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -1298,7 +1298,14 @@ function artsVragen(rijen) {
     const laat = gemDag(dagenTussen(plusDagen(w.datum, 7), plusDagen(w.datum, 27)));
     if (voor.g == null || (vroeg.g == null && laat.g == null)) return;
     const pct = vorig ? pctTekst(vorig, w.dosis) : '';
-    if (w.dosis < vorig) {
+    if (w.dosis < vorig && laat.n < 10) {
+      verlaagd = true;
+      vragen.push({
+        prio: 2,
+        vraag: `Op ${dk(w.datum)} verlaagde ik ${w.middel} van ${fmtGetal(vorig)} naar ${fmtGetal(w.dosis)} ${w.eenheid} (${pct}). Op welke klachten of veranderingen moet ik de komende weken letten, en wanneer neem ik best contact op?`,
+        waarom: `Er zijn nog te weinig dagen na deze wijziging om een effect te beoordelen (${vroeg.n + laat.n} dagen met score).`,
+      });
+    } else if (w.dosis < vorig) {
       verlaagd = true;
       const daling = laat.g != null && voor.g - laat.g >= 1;
       vragen.push({
@@ -1454,7 +1461,8 @@ function tekenRapportKaart() {
       <button type="button" id="rapportsluit">Annuleren</button>
       <button type="button" class="primair" id="rapportmaak">Maak PDF</button>
     </div>
-    <p class="klein">Het afdrukvenster opent. Tik daar rechtsboven op het deel-icoon en kies <b>Bewaar in Bestanden</b>, of deel de PDF via Mail of WhatsApp.</p>`;
+    <p class="status" id="rapportstatus"></p>
+    <p class="klein">De app maakt de PDF (dit duurt enkele seconden). Daarna opent het deelmenu: kies <b>Bewaar in Bestanden</b>, Mail of WhatsApp.</p>`;
   el.querySelectorAll('[data-o]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.o] = c.checked; bewaar(); tekenRapportKaart(); }));
   document.getElementById('rapportsluit').addEventListener('click', () => { rapportOpen = false; tekenRapportKaart(); });
   document.getElementById('rapportmaak').addEventListener('click', maakRapport);
@@ -1506,7 +1514,7 @@ function bouwRapport() {
       <table class="rtabel rdagen">
         <thead><tr><th>Datum</th><th>VM</th><th>NM</th><th>AV</th><th>Gem.</th><th>Alc.</th><th>Medicatie</th>${o.notities ? '<th>Notitie</th>' : ''}</tr></thead>
         <tbody>${rijen.filter((x) => x.gem != null || x.med.length || x.alc != null || (o.notities && x.notitie.trim())).map((x) => `
-          <tr><td class="rdatum">${WEEKDAGEN[weekdagIdx(x.datum)]} ${ontleed(x.datum).toLocaleDateString('nl-BE', { day: 'numeric', month: 'numeric', year: '2-digit' })}</td>
+          <tr><td class="rdatum">${WEEKDAGEN[weekdagIdx(x.datum)]} ${Number(x.datum.slice(8))}/${Number(x.datum.slice(5, 7))}/${x.datum.slice(2, 4)}</td>
           ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td><td>${x.alc != null ? fmtGetal(x.alc) : ''}</td>
           <td class="rtekst">${x.med.map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` <span class="rgrijs">(${escapeHtml(m.reden)})</span>` : '')).join('<br>')}</td>
           ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
@@ -1531,16 +1539,116 @@ function bouwRapport() {
   r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-vragen .kaart').forEach((k) => { k.className = 'rsectie'; });
 }
 
-function maakRapport() {
+/* De PDF wordt in de app zelf gemaakt (html2canvas + jsPDF), omdat een app op het
+   beginscherm van de iPhone het afdrukvenster niet mag openen. */
+async function maakRapport() {
   slaNotitieNuOp();
-  bouwRapport();
-  const p = berekenPeriode();
-  const oudeTitel = document.title;
-  document.title = `Energiedagboek ${p.van} tot ${p.tot}`; // wordt de bestandsnaam van de PDF
-  setTimeout(() => {
-    window.print();
-    setTimeout(() => { document.title = oudeTitel; }, 1000);
-  }, 50);
+  const knop = document.getElementById('rapportmaak');
+  const st = document.getElementById('rapportstatus');
+  const zet = (t) => { if (st) st.textContent = t; };
+  if (!window.jspdf || !window.html2canvas) { zet('De PDF-onderdelen zijn niet geladen. Open de app één keer met internet en probeer opnieuw.'); return; }
+  knop.disabled = true;
+  zet('PDF wordt gemaakt…');
+  const r = document.getElementById('rapport');
+  try {
+    bouwRapport();
+    r.classList.add('render');
+    splitsDagTabel(r);
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    zetSvgStijlenVast(r);
+
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    const M = 12, B = 210 - 2 * M, ONDER = 297 - 14;
+    let y = M;
+    const blokken = [...r.children].flatMap((c) => (c.matches('div[id^="r-"]') ? [...c.children] : [c])).filter((b) => b.offsetHeight > 0);
+    for (let i = 0; i < blokken.length; i++) {
+      zet(`PDF wordt gemaakt… (${Math.round((i / blokken.length) * 100)}%)`);
+      const canvas = await window.html2canvas(blokken[i], { scale: 1.5, backgroundColor: '#ffffff', logging: false, useCORS: false, ignoreElements: (e) => e.tagName === 'MAIN' || e.tagName === 'NAV' || e.tagName === 'HEADER' && !e.closest('#rapport') });
+      const h = (canvas.height / canvas.width) * B;
+      if (h <= ONDER - M) {
+        if (y + h > ONDER && y > M) { pdf.addPage(); y = M; }
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.82), 'JPEG', M, y, B, h);
+        y += h + 4;
+      } else {
+        // te hoog voor één pagina: in stukken snijden
+        const pxPerMm = canvas.width / B;
+        let bron = 0;
+        while (bron < canvas.height) {
+          if (y > M + 20) { pdf.addPage(); y = M; }
+          const ruimte = (ONDER - y) * pxPerMm;
+          const stuk = Math.min(ruimte, canvas.height - bron);
+          const c2 = document.createElement('canvas');
+          c2.width = canvas.width; c2.height = stuk;
+          c2.getContext('2d').drawImage(canvas, 0, bron, canvas.width, stuk, 0, 0, canvas.width, stuk);
+          pdf.addImage(c2.toDataURL('image/jpeg', 0.82), 'JPEG', M, y, B, stuk / pxPerMm);
+          y += stuk / pxPerMm + 4; bron += stuk;
+        }
+      }
+    }
+    const n = pdf.getNumberOfPages();
+    for (let i = 1; i <= n; i++) {
+      pdf.setPage(i); pdf.setFontSize(8); pdf.setTextColor(120);
+      pdf.text(`Energiedagboek · pagina ${i} van ${n}`, 105, 297 - 6, { align: 'center' });
+    }
+    const p = berekenPeriode();
+    const naam = `Energiedagboek ${p.van} tot ${p.tot}.pdf`;
+    const bestand = new File([pdf.output('blob')], naam, { type: 'application/pdf' });
+    r.classList.remove('render');
+    if (navigator.canShare && navigator.canShare({ files: [bestand] })) {
+      zet('PDF klaar ✓. Kies "Bewaar in Bestanden", Mail of WhatsApp.');
+      try { await navigator.share({ files: [bestand], title: naam }); }
+      catch (e) { if (e.name !== 'AbortError') throw e; }
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(bestand); a.download = naam; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      zet('PDF klaar ✓ (gedownload).');
+    }
+  } catch (e) {
+    console.error(e);
+    zet('PDF maken mislukt: ' + e.message);
+  } finally {
+    r.classList.remove('render');
+    knop.disabled = false;
+  }
+}
+
+// Lange dagtabel opsplitsen in stukken die op een pagina passen (met herhaalde kolomtitels).
+function splitsDagTabel(r) {
+  const tabel = r.querySelector('table.rdagen');
+  if (!tabel) return;
+  const sectie = tabel.closest('section');
+  const rijen = [...tabel.tBodies[0].rows];
+  const PER = 28;
+  if (rijen.length <= PER) return;
+  let vorige = sectie;
+  for (let i = PER; i < rijen.length; i += PER) {
+    const nieuw = document.createElement('section');
+    nieuw.className = 'rsectie-los';
+    const t = document.createElement('table');
+    t.className = tabel.className;
+    t.appendChild(tabel.tHead.cloneNode(true));
+    const tb = document.createElement('tbody');
+    rijen.slice(i, i + PER).forEach((rij) => tb.appendChild(rij));
+    t.appendChild(tb); nieuw.appendChild(t);
+    vorige.after(nieuw); vorige = nieuw;
+  }
+}
+
+// html2canvas tekent SVG als losse afbeelding zonder de stylesheet: zet de berekende stijlen vast.
+function zetSvgStijlenVast(r) {
+  r.querySelectorAll('svg').forEach((svgEl) => {
+    const b = svgEl.getBoundingClientRect();
+    svgEl.setAttribute('width', b.width); svgEl.setAttribute('height', b.height);
+    svgEl.querySelectorAll('*').forEach((e) => {
+      const cs = getComputedStyle(e);
+      ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'font-size', 'font-family', 'font-weight', 'visibility'].forEach((k) => {
+        const v = cs.getPropertyValue(k);
+        if (v) e.style.setProperty(k, v);
+      });
+    });
+  });
 }
 
 /* ------------------------------------------------------------------ */
