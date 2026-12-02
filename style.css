@@ -1,3 +1,6 @@
+/*! Energiedagboek - Copyright (c) 2026 christofvdp. Alle rechten voorbehouden.
+    Kopiëren, wijzigen, verspreiden of commercieel gebruik zonder schriftelijke
+    toestemming is verboden. Zie LICENSE. */
 [hidden] { display: none !important; }
 :root {
   --bg: #f6f5f2;
@@ -325,3 +328,4 @@ body.lees .wegknop, body.lees #schemakaart .knoppen, body.lees .alcrij { display
 .codevak { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px dashed var(--accent); display: grid; gap: 4px; font-size: 13px; color: var(--zacht); }
 .codevak b { font-size: 26px; letter-spacing: .12em; color: var(--tekst); font-variant-numeric: tabular-nums; }
 input[type=email] { width: 100%; font: inherit; font-size: 16px; color: var(--tekst); background: var(--bg); border: 1px solid var(--lijn); border-radius: 12px; padding: 10px 12px; margin-top: 6px; }
+.voorwaarden p { font-size: 13px; color: var(--zacht); margin: 8px 0; }

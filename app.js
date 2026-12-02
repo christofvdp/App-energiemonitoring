@@ -1,7 +1,11 @@
+/*! Energiedagboek - Copyright (c) 2026 christofvdp. Alle rechten voorbehouden.
+    Kopiëren, wijzigen, verspreiden of commercieel gebruik zonder schriftelijke
+    toestemming is verboden. Zie LICENSE. */
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.8.1';
+const VERSIE = '0.9.0';
+const RECHTHEBBENDE = 'christofvdp';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -963,7 +967,8 @@ function tekenMeer() {
   const lb = data.meta && data.meta.laatsteBackup;
   const aantal = Object.keys(data.dagen).length;
   document.getElementById('laatstebackup').textContent = `${aantal} dagen opgeslagen. ` + (lb ? `Laatste backup: ${new Date(lb).toLocaleString('nl-BE')}.` : 'Nog nooit een backup gemaakt.');
-  document.getElementById('versie').textContent = `Energiedagboek versie ${VERSIE}`;
+  document.getElementById('versie').textContent = `Energiedagboek versie ${VERSIE} · © 2026 ${RECHTHEBBENDE}`;
+  document.getElementById('copyright').textContent = `Energiedagboek © 2026 ${RECHTHEBBENDE}. Alle rechten voorbehouden.`;
 }
 
 document.getElementById('exporteer').addEventListener('click', async () => {
@@ -1532,7 +1537,7 @@ function bouwRapport() {
           ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
       </table>
     </section>` : ''}
-    <footer class="rvoet">Gemaakt op ${new Date().toLocaleString('nl-BE')} met Energiedagboek ${VERSIE}</footer>`;
+    <footer class="rvoet">Gemaakt op ${new Date().toLocaleString('nl-BE')} met Energiedagboek ${VERSIE} · © 2026 ${escapeHtml(RECHTHEBBENDE)}. Dit rapport bevat geen medisch advies.</footer>`;
 
   if (o.grafieken && ingevuld.length) {
     grafiekVerloop(document.getElementById('r-verloop'), rijen, 'gem');

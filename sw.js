@@ -1,3 +1,6 @@
+/*! Energiedagboek - Copyright (c) 2026 christofvdp. Alle rechten voorbehouden.
+    Kopiëren, wijzigen, verspreiden of commercieel gebruik zonder schriftelijke
+    toestemming is verboden. Zie LICENSE. */
 // Zorgt dat de app ook zonder internet opent.
 // Eerst het netwerk (zodat je altijd de nieuwste versie krijgt), anders de bewaarde kopie.
 const CACHE = 'energiedagboek-v3';

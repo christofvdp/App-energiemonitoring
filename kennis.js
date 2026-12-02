@@ -1,3 +1,6 @@
+/*! Energiedagboek - Copyright (c) 2026 christofvdp. Alle rechten voorbehouden.
+    Kopiëren, wijzigen, verspreiden of commercieel gebruik zonder schriftelijke
+    toestemming is verboden. Zie LICENSE. */
 /* Farmacologische achtergrondkennis met bronnen.
    Elk punt is ofwel rechtstreeks uit de vermelde bron ('bron'), ofwel een
    afleiding uit die bronnen ('afleiding'), wat in de app ook zo getoond wordt.
