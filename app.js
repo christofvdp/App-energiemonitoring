@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.3.0';
+const VERSIE = '0.3.1';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -924,6 +924,21 @@ document.getElementById('exporteer').addEventListener('click', async () => {
   }
 });
 
+// Voegt een dag uit een backup samen met wat er al staat, zonder iets te wissen.
+function voegDagSamen(bestaand, nieuw) {
+  if (!bestaand) return nieuw;
+  const uit = { ...bestaand };
+  DELEN.forEach((dl) => { if (nieuw[dl.key] != null) uit[dl.key] = nieuw[dl.key]; });
+  const n1 = (bestaand.notitie || '').trim(), n2 = (nieuw.notitie || '').trim();
+  uit.notitie = !n2 || n1.includes(n2) ? n1 : !n1 || n2.includes(n1) ? n2 : n1 + '\n' + n2;
+  const sleutel = (m) => [m.naam, m.hoeveelheid, m.reden, m.toelichting].join('|');
+  const med = [...(bestaand.medicatie || [])];
+  (nieuw.medicatie || []).forEach((m) => { if (!med.some((x) => sleutel(x) === sleutel(m))) med.push(m); });
+  uit.medicatie = med;
+  if (!nieuw.demo) delete uit.demo;
+  return uit;
+}
+
 document.getElementById('importeer').addEventListener('change', async (ev) => {
   const f = ev.target.files[0];
   ev.target.value = '';
@@ -933,9 +948,9 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
     const d = JSON.parse(await f.text());
     if (!d || typeof d.dagen !== 'object') throw new Error('Dit is geen geldig backupbestand.');
     const n = Object.keys(d.dagen).length;
-    const keuze = confirm(`Backup met ${n} dagen gevonden.\n\nOK = samenvoegen met wat er nu staat (de backup wint bij dezelfde dag).\nAnnuleren = niets doen.`);
+    const keuze = confirm(`Bestand met ${n} dagen gevonden.\n\nOK = samenvoegen met wat er nu staat. Scores uit het bestand vullen aan of vervangen, notities en medicatie worden toegevoegd. Niets wordt gewist.\nAnnuleren = niets doen.`);
     if (!keuze) return;
-    data.dagen = { ...data.dagen, ...d.dagen };
+    for (const s in d.dagen) data.dagen[s] = voegDagSamen(data.dagen[s], d.dagen[s]);
     if (d.instellingen) {
       const inst = instellingen();
       (d.instellingen.middelen || []).forEach((m) => { if (!inst.middelen.some((x) => x.id === m.id || x.naam === m.naam)) inst.middelen.push(m); });
