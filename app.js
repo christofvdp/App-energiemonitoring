@@ -1,11 +1,11 @@
-/*! Energiedagboek - Copyright (c) 2026 christofvdp. Alle rechten voorbehouden.
+/*! Energiedagboek - Copyright (c) 2026 Christof Van de Putte. Alle rechten voorbehouden.
     Kopiëren, wijzigen, verspreiden of commercieel gebruik zonder schriftelijke
     toestemming is verboden. Zie LICENSE. */
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.10.0';
-const RECHTHEBBENDE = 'christofvdp';
+const VERSIE = '0.10.1';
+const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [

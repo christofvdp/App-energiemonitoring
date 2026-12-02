@@ -1,6 +1,6 @@
 # Energiedagboek
 
-Copyright (c) 2026 christofvdp. **Alle rechten voorbehouden.**
+Copyright (c) 2026 Christof Van de Putte. **Alle rechten voorbehouden.**
 
 Dit is eigendomssoftware. De broncode is zichtbaar, maar dat houdt **geen** toestemming in om ze te kopiëren, te wijzigen, te verspreiden of commercieel te gebruiken. Zie [LICENSE](LICENSE) voor de volledige voorwaarden en [NOTICE](NOTICE) voor onderdelen van derden.
 

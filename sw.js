@@ -1,4 +1,4 @@
-/*! Energiedagboek - Copyright (c) 2026 christofvdp. Alle rechten voorbehouden.
+/*! Energiedagboek - Copyright (c) 2026 Christof Van de Putte. Alle rechten voorbehouden.
     Kopiëren, wijzigen, verspreiden of commercieel gebruik zonder schriftelijke
     toestemming is verboden. Zie LICENSE. */
 // Zorgt dat de app ook zonder internet opent.
