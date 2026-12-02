@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.16.0';
+const VERSIE = '0.16.1';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -1808,11 +1808,14 @@ function alleVariabelen(rijen) {
     { key: 'prn', label: 'Medicatie indien nodig (aantal innames)', kort: 'Med. i.n.', f: (r) => (heeftIets(r) ? r.med.length : null) },
     ...[...new Set(schemaLijst().map((w) => w.middel))].map((m) => ({ key: 'dos:' + m, label: `${m} (dagdosis)`, kort: m, f: (r) => { const w = dosisOp(m, r.datum); return w ? w.dosis : null; } })),
   ];
-  return lijst.filter((v) => rijen.some((r) => v.f(r) != null));
+  // vaste variabelen altijd tonen (zonder gegevens grijs), vaste medicatie alleen als ze in het schema staat
+  return lijst.map((v) => ({ ...v, leeg: !rijen.some((r) => v.f(r) != null) }));
 }
 function verbandOpties() {
   const inst = instellingen();
   if (!inst.verbanden) inst.verbanden = { vars: ['gem', 'sl', 'wk', 'alc', 'prn'], methode: 'pearson', vertraging: false };
+  // slaap en alcohol standaard mee aanvinken (eenmalig, ook voor bestaande instellingen)
+  if (!inst.verbanden.slaapAlcohol) { ['sl', 'alc'].forEach((k) => { if (!inst.verbanden.vars.includes(k)) inst.verbanden.vars.push(k); }); inst.verbanden.slaapAlcohol = true; }
   return inst.verbanden;
 }
 function rangen(a) {
@@ -1852,7 +1855,7 @@ const fmtP = (p) => (p == null ? '–' : p < 0.001 ? '< 0,001' : fmt(p, 3));
 function berekenVerbanden(rijen) {
   const o = verbandOpties();
   const beschikbaar = alleVariabelen(rijen);
-  const gekozen = beschikbaar.filter((v) => o.vars.includes(v.key));
+  const gekozen = beschikbaar.filter((v) => o.vars.includes(v.key) && !v.leeg);
   const reeksen = [];
   gekozen.forEach((v) => {
     reeksen.push({ ...v, vals: rijen.map((r) => v.f(r)) });
@@ -1881,7 +1884,7 @@ function tekenVerbanden(rijen, el = document.getElementById('verbandkaart'), rap
     <h2>Verbanden tussen variabelen</h2>
     ${rapport ? `<p class="klein" style="margin-top:0">Methode: ${methodeNaam}${o.vertraging ? ', met vertraging van één dag' : ''}. Variabelen: ${reeksen.map((v) => escapeHtml(v.label)).join(', ')}.</p>` : `
     <p class="klein" style="margin-top:0">Kies twee of meer variabelen. De app berekent voor elk paar de correlatiecoëfficiënt r (−1 tot +1) over de gekozen periode, met alleen de dagen waarop beide zijn ingevuld.</p>
-    <div class="varkeuze">${beschikbaar.map((v) => `<label class="vink"><input type="checkbox" data-var="${escapeHtml(v.key)}" ${o.vars.includes(v.key) ? 'checked' : ''}> ${escapeHtml(v.label)}</label>`).join('')}</div>
+    <div class="varkeuze">${beschikbaar.map((v) => `<label class="vink${v.leeg ? ' grijs' : ''}"><input type="checkbox" data-var="${escapeHtml(v.key)}" ${o.vars.includes(v.key) ? 'checked' : ''} ${v.leeg ? 'disabled' : ''}> ${escapeHtml(v.label)}${v.leeg ? ' <span class="klein">(nog geen gegevens in deze periode)</span>' : ''}</label>`).join('')}</div>
     <label class="vink"><input type="checkbox" id="vb-vertraging" ${o.vertraging ? 'checked' : ''}> Ook de vorige dag meenemen (bv. alcohol of werk van gisteren)</label>
     <label class="veld">Methode<select id="vb-methode"><option value="pearson" ${o.methode !== 'spearman' ? 'selected' : ''}>Pearson (lineair verband)</option><option value="spearman" ${o.methode === 'spearman' ? 'selected' : ''}>Spearman (rangorde, robuuster bij scores en uitschieters)</option></select></label>`}
     ${genoeg ? `
@@ -1905,7 +1908,7 @@ function tekenVerbanden(rijen, el = document.getElementById('verbandkaart'), rap
 
   if (!rapport) {
     el.querySelectorAll('[data-var]').forEach((c) => c.addEventListener('change', () => {
-      o.vars = [...el.querySelectorAll('[data-var]:checked')].map((x) => x.dataset.var); bewaar(); verbandPaar = null; tekenVerbanden(rijen, el);
+      o.vars = [...el.querySelectorAll('[data-var]')].filter((x) => x.checked).map((x) => x.dataset.var); bewaar(); verbandPaar = null; tekenVerbanden(rijen, el);
     }));
     el.querySelector('#vb-vertraging').addEventListener('change', (e) => { o.vertraging = e.target.checked; bewaar(); verbandPaar = null; tekenVerbanden(rijen, el); });
     el.querySelector('#vb-methode').addEventListener('change', (e) => { o.methode = e.target.value; bewaar(); tekenVerbanden(rijen, el); });
