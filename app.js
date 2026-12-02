@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.7.0';
+const VERSIE = '0.8.0';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -1690,7 +1690,7 @@ function tekenDeelKaart() {
   const eerste = Object.keys(eigenData.dagen).sort()[0] || vandaag();
   el.innerHTML = `
     <h2>Delen met behandelaar</h2>
-    <p class="klein" style="margin-top:0">Maak een momentopname van je gegevens tot vandaag. Je behandelaar opent ze met dezelfde app-link in een leesmodus en kan zelf statistieken, grafieken en PDF-rapporten bekijken, maar niets wijzigen. Nieuwe gegevens deel je met een nieuwe momentopname.</p>
+    <p class="klein" style="margin-top:0">Stuur een link met een momentopname van je gegevens tot vandaag. Wie erop klikt, opent ze in een leesmodus en kan zelf statistieken, grafieken en PDF-rapporten bekijken, maar niets wijzigen. Nieuwe gegevens deel je met een nieuwe link.</p>
     <div class="deelvelden">
       <label class="veld" style="margin:0">Naam op het rapport<input type="text" id="deel-naam" value="${escapeHtml((eigenData.meta && eigenData.meta.naam) || '')}" placeholder="bv. je voornaam"></label>
       <label class="veld" style="margin:0">Vanaf datum<input type="date" id="deel-van" value="${o.van || eerste}"></label>
@@ -1698,17 +1698,26 @@ function tekenDeelKaart() {
     <div class="klein" style="margin-top:12px;color:var(--tekst);font-weight:600">Wat wil je delen?</div>
     <label class="vink"><input type="checkbox" checked disabled> Energiescores (altijd)</label>
     ${DEEL_ONDERDELEN.map(([k, l]) => `<label class="vink"><input type="checkbox" data-deel="${k}" ${o[k] ? 'checked' : ''}> ${l}</label>`).join('')}
-    <div class="knoppen"><button type="button" class="primair" id="deel-maak">Deelbestand maken</button></div>
+    <label class="veld">E-mailadres van de ontvanger<input type="email" id="deel-mail" inputmode="email" autocomplete="email" value="${escapeHtml(o.mail || '')}" placeholder="naam@praktijk.be"></label>
+    <label class="vink"><input type="checkbox" id="deel-code" ${o.code === false ? '' : 'checked'}> Beveilig met code (aanbevolen)</label>
+    <div class="knoppen">
+      <button type="button" class="primair" id="deel-link">Link maken en mailen</button>
+      <button type="button" id="deel-maak">Als bestand delen</button>
+    </div>
     <p class="status" id="deel-status"></p>
-    <p class="klein">Het bestand bevat gezondheidsgegevens. Deel het alleen rechtstreeks met je behandelaar, bij voorkeur via een beveiligd kanaal.</p>`;
+    <div id="deel-resultaat"></div>
+    <p class="klein">De gegevens zitten versleuteld (met code) of gecomprimeerd (zonder code) in de link zelf en worden nergens online opgeslagen. Wie de link heeft, en de code als je die gebruikt, kan je gedeelde gegevens bekijken. Geef de code dus apart door, bv. per sms of telefonisch.</p>`;
   el.querySelectorAll('[data-deel]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.deel] = c.checked; bewaarEigen(); }));
   document.getElementById('deel-van').addEventListener('change', (e) => { o.van = e.target.value; bewaarEigen(); });
   document.getElementById('deel-naam').addEventListener('change', (e) => { eigenData.meta = { ...(eigenData.meta || {}), naam: e.target.value.trim() }; bewaarEigen(); });
   document.getElementById('deel-maak').addEventListener('click', maakDeelbestand);
+  document.getElementById('deel-mail').addEventListener('change', (e) => { o.mail = e.target.value.trim(); bewaarEigen(); });
+  document.getElementById('deel-code').addEventListener('change', (e) => { o.code = e.target.checked; bewaarEigen(); });
+  document.getElementById('deel-link').addEventListener('click', maakDeelLink);
 }
 function bewaarEigen() { try { localStorage.setItem(OPSLAG_SLEUTEL, JSON.stringify(eigenData)); } catch (e) { alert('Opslaan mislukt: ' + e.message); } }
 
-async function maakDeelbestand() {
+function maakDeelPak() {
   slaNotitieNuOp();
   const o = deelOpties();
   const van = document.getElementById('deel-van').value || '0000-00-00';
@@ -1729,6 +1738,13 @@ async function maakDeelbestand() {
     soort: 'deel', versie: 1, app: 'Energiedagboek ' + VERSIE, gemaakt: new Date().toISOString(), naam, van, tot, inhoud,
     data: { versie: 1, dagen, meta: { naam }, instellingen: { middelen: [], redenen: [], schema: o.schema ? (eigenData.instellingen.schema || []).filter((w) => w.datum <= tot) : [] } },
   };
+  return pak;
+}
+
+async function maakDeelbestand() {
+  const pak = maakDeelPak();
+  const { naam, tot } = pak;
+  const dagen = pak.data.dagen;
   const bestandsnaam = `energiedagboek-gedeeld${naam ? '-' + naam.replace(/[^\w-]+/g, '_') : ''}-${tot}.json`;
   const bestand = new File([JSON.stringify(pak)], bestandsnaam, { type: 'application/json' });
   const st = document.getElementById('deel-status');
@@ -1737,6 +1753,98 @@ async function maakDeelbestand() {
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(bestand); a.download = bestandsnaam; document.body.appendChild(a); a.click(); a.remove(); }
     st.textContent = `Deelbestand gemaakt ✓ (${Object.keys(dagen).length} dagen). Stuur het naar je behandelaar.`;
   } catch (e) { if (e.name !== 'AbortError') st.textContent = 'Delen mislukt: ' + e.message; }
+}
+
+
+/* ---------- Delen via link ----------
+   De gegevens zitten in het #-deel van de link. Dat deel wordt nooit naar een
+   server gestuurd. Optioneel versleuteld met AES-GCM, sleutel afgeleid van een
+   code via PBKDF2 (SHA-256, 200 000 iteraties). */
+const APP_URL = 'https://christofvdp.github.io/App-energiemonitoring/';
+const b64url = {
+  van: (bytes) => { let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); },
+  naar: (t) => { const s = atob(t.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((t.length + 3) % 4)); return Uint8Array.from(s, (c) => c.charCodeAt(0)); },
+};
+async function stroom(bytes, Stream) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new Stream('deflate-raw'))).arrayBuffer()); }
+async function sleutelUitCode(code, zout) {
+  const basis = await crypto.subtle.importKey('raw', new TextEncoder().encode(code.toUpperCase().replace(/[^A-Z0-9]/g, '')), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: zout, iterations: 200000, hash: 'SHA-256' }, basis, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+function nieuweCode() {
+  const tekens = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // zonder 0/O, 1/I/L
+  const r = crypto.getRandomValues(new Uint8Array(8));
+  const c = [...r].map((x) => tekens[x % tekens.length]).join('');
+  return c.slice(0, 4) + '-' + c.slice(4);
+}
+// formaat: 1 byte versie (1), 1 byte vlag (0 = open, 1 = versleuteld), [16 zout, 12 iv], data
+async function pakNaarLinkdeel(pak, code) {
+  const gecomprimeerd = await stroom(new TextEncoder().encode(JSON.stringify(pak)), CompressionStream);
+  if (!code) return b64url.van(new Uint8Array([1, 0, ...gecomprimeerd]));
+  const zout = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await sleutelUitCode(code, zout), gecomprimeerd));
+  return b64url.van(new Uint8Array([1, 1, ...zout, ...iv, ...ct]));
+}
+async function linkdeelNaarPak(deel, vraagCode) {
+  const b = b64url.naar(deel);
+  if (b[0] !== 1) throw new Error('Onbekende linkversie');
+  let gecomprimeerd = b.slice(2);
+  if (b[1] === 1) {
+    const zout = b.slice(2, 18), iv = b.slice(18, 30), ct = b.slice(30);
+    for (let poging = 0; ; poging++) {
+      const code = await vraagCode(poging);
+      if (code == null) return null;
+      try { gecomprimeerd = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await sleutelUitCode(code, zout), ct)); break; }
+      catch { /* verkeerde code: opnieuw vragen */ }
+    }
+  }
+  return JSON.parse(new TextDecoder().decode(await stroom(gecomprimeerd, DecompressionStream)));
+}
+
+async function maakDeelLink() {
+  const o = deelOpties();
+  const st = document.getElementById('deel-status');
+  const res = document.getElementById('deel-resultaat');
+  const mail = document.getElementById('deel-mail').value.trim();
+  if (mail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) { st.textContent = 'Dat e-mailadres lijkt niet juist.'; return; }
+  if (!window.CompressionStream || !crypto.subtle) { st.textContent = 'Je toestel ondersteunt dit niet. Werk iOS bij, of gebruik "Als bestand delen".'; return; }
+  st.textContent = 'Link wordt gemaakt…';
+  const pak = maakDeelPak();
+  const code = document.getElementById('deel-code').checked ? nieuweCode() : null;
+  const basis = location.protocol === 'https:' ? location.origin + location.pathname : APP_URL;
+  const link = basis + '#deel=' + (await pakNaarLinkdeel(pak, code));
+  const naam = pak.naam || 'mij';
+  const inhoud = pak.inhoud.map((k) => ({ scores: 'energiescores', notities: 'notities', medicatie: 'medicatie indien nodig', schema: 'dosiswijzigingen', alcohol: 'alcohol' })[k]).join(', ');
+  const tekst = `Beste,\n\nVia onderstaande link kan je het energiedagboek van ${naam} bekijken: gegevens van ${pak.van} tot ${pak.tot} (${inhoud}).\n\nDe gegevens zitten ${code ? 'versleuteld ' : ''}in de link zelf en openen in je browser in een leesmodus. Je kunt er zelf statistieken, grafieken en PDF-rapporten mee maken. Er wordt niets op een server opgeslagen.\n\n${link}\n\n${code ? 'Je hebt ook een code nodig. Die krijg je apart van mij.\n\n' : ''}Met vriendelijke groeten,\n${pak.naam || ''}`;
+  const lang = link.length > 8000;
+  res.innerHTML = `
+    ${code ? `<div class="codevak">Code voor de ontvanger<b>${code}</b><span class="klein">Geef deze apart door (sms of telefoon), niet in dezelfde mail.</span></div>` : ''}
+    ${lang ? `<p class="klein" style="color:var(--rood)">De link is lang (${link.length.toLocaleString('nl-BE')} tekens), vooral door de notities. Sommige mailprogramma's knippen lange links af. Lukt het openen niet, deel dan zonder notities of gebruik "Als bestand delen".</p>` : ''}
+    <div class="knoppen"><button type="button" id="deel-kopieer">Kopieer link</button>${code ? '<button type="button" id="deel-kopieercode">Kopieer code</button>' : ''}</div>`;
+  document.getElementById('deel-kopieer').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); st.textContent = 'Link gekopieerd ✓'; } catch { st.textContent = 'Kopiëren lukte niet.'; } });
+  if (code) document.getElementById('deel-kopieercode').addEventListener('click', async () => { try { await navigator.clipboard.writeText(code); st.textContent = 'Code gekopieerd ✓'; } catch { st.textContent = 'Kopiëren lukte niet.'; } });
+  st.textContent = `Link gemaakt ✓ (${Object.keys(pak.data.dagen).length} dagen, ${link.length.toLocaleString('nl-BE')} tekens).${mail ? ' Je mailprogramma opent nu.' : ''}`;
+  if (mail) location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent('Energiedagboek van ' + naam)}&body=${encodeURIComponent(tekst)}`;
+  window.__laatsteDeelLink = link; // voor testen
+}
+
+// Bij het openen van de app via een deellink
+async function verwerkDeelLink() {
+  if (!location.hash.startsWith('#deel=')) return;
+  const deel = location.hash.slice(6);
+  history.replaceState(null, '', location.pathname + location.search); // gegevens niet in de adresbalk laten staan
+  if (!window.DecompressionStream || !crypto.subtle) { alert('Deze browser kan de gedeelde gegevens niet openen. Gebruik een recente versie van Safari, Chrome, Edge of Firefox.'); return; }
+  try {
+    const pak = await linkdeelNaarPak(deel, async (poging) => {
+      const c = prompt(poging ? 'Die code klopt niet. Probeer opnieuw (bv. ABCD-EF23):' : 'Deze gegevens zijn beveiligd. Geef de code die je apart kreeg (bv. ABCD-EF23):');
+      return c == null ? null : c.trim();
+    });
+    if (!pak) return;
+    if (pak.soort !== 'deel') throw new Error('Geen gedeeld dagboek');
+    bewaarGedeeld(pak, true);
+  } catch (e) {
+    alert('De link kon niet geopend worden: ' + e.message + '. Misschien is hij onvolledig gekopieerd.');
+  }
 }
 
 function gedeeldLijst() {
@@ -1828,6 +1936,8 @@ document.addEventListener('visibilitychange', () => {
 
 tekenDag();
 try { const actief = localStorage.getItem(ACTIEF_SLEUTEL); if (actief) openLees(actief); } catch {}
+verwerkDeelLink();
+window.addEventListener('hashchange', verwerkDeelLink);
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker niet geregistreerd', e));
