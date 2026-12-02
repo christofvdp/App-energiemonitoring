@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.9.0';
+const VERSIE = '0.10.0';
 const RECHTHEBBENDE = 'christofvdp';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -1699,10 +1699,11 @@ function tekenDeelKaart() {
     <div class="klein" style="margin-top:12px;color:var(--tekst);font-weight:600">Wat wil je delen?</div>
     <label class="vink"><input type="checkbox" checked disabled> Energiescores (altijd)</label>
     ${DEEL_ONDERDELEN.map(([k, l]) => `<label class="vink"><input type="checkbox" data-deel="${k}" ${o[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+    <label class="veld">Titel van de link<input type="text" id="deel-titel" value="${escapeHtml(o.titel || '')}" placeholder="${escapeHtml('Opvolging ' + ((eigenData.meta && eigenData.meta.naam) || ''))}"></label>
     <label class="veld">E-mailadres van de ontvanger<input type="email" id="deel-mail" inputmode="email" autocomplete="email" value="${escapeHtml(o.mail || '')}" placeholder="naam@praktijk.be"></label>
     <label class="vink"><input type="checkbox" id="deel-code" ${o.code === false ? '' : 'checked'}> Beveilig met code (aanbevolen)</label>
     <div class="knoppen">
-      <button type="button" class="primair" id="deel-link">Link maken en mailen</button>
+      <button type="button" class="primair" id="deel-link">Link maken</button>
       <button type="button" id="deel-maak">Als bestand delen</button>
     </div>
     <p class="status" id="deel-status"></p>
@@ -1710,9 +1711,10 @@ function tekenDeelKaart() {
     <p class="klein">De gegevens zitten versleuteld (met code) of gecomprimeerd (zonder code) in de link zelf en worden nergens online opgeslagen. Wie de link heeft, en de code als je die gebruikt, kan je gedeelde gegevens bekijken. Geef de code dus apart door, bv. per sms of telefonisch.</p>`;
   el.querySelectorAll('[data-deel]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.deel] = c.checked; bewaarEigen(); }));
   document.getElementById('deel-van').addEventListener('change', (e) => { o.van = e.target.value; bewaarEigen(); });
-  document.getElementById('deel-naam').addEventListener('change', (e) => { eigenData.meta = { ...(eigenData.meta || {}), naam: e.target.value.trim() }; bewaarEigen(); });
+  document.getElementById('deel-naam').addEventListener('change', (e) => { eigenData.meta = { ...(eigenData.meta || {}), naam: e.target.value.trim() }; bewaarEigen(); document.getElementById('deel-titel').placeholder = 'Opvolging ' + e.target.value.trim(); });
   document.getElementById('deel-maak').addEventListener('click', maakDeelbestand);
   document.getElementById('deel-mail').addEventListener('change', (e) => { o.mail = e.target.value.trim(); bewaarEigen(); });
+  document.getElementById('deel-titel').addEventListener('change', (e) => { o.titel = e.target.value.trim(); bewaarEigen(); });
   document.getElementById('deel-code').addEventListener('change', (e) => { o.code = e.target.checked; bewaarEigen(); });
   document.getElementById('deel-link').addEventListener('click', maakDeelLink);
 }
@@ -1735,8 +1737,9 @@ function maakDeelPak() {
     if (Object.keys(uit).length) dagen[d] = uit;
   });
   const inhoud = ['scores', ...DEEL_ONDERDELEN.filter(([k]) => o[k]).map(([k]) => k)];
+  const eersteDag = Object.keys(dagen)[0];
   const pak = {
-    soort: 'deel', versie: 1, app: 'Energiedagboek ' + VERSIE, gemaakt: new Date().toISOString(), naam, van, tot, inhoud,
+    soort: 'deel', versie: 1, app: 'Energiedagboek ' + VERSIE, gemaakt: new Date().toISOString(), naam, van: eersteDag && eersteDag > van ? eersteDag : (van < '2000' ? tot : van), tot, inhoud,
     data: { versie: 1, dagen, meta: { naam }, instellingen: { middelen: [], redenen: [], schema: o.schema ? (eigenData.instellingen.schema || []).filter((w) => w.datum <= tot) : [] } },
   };
   return pak;
@@ -1778,17 +1781,57 @@ function nieuweCode() {
   return c.slice(0, 4) + '-' + c.slice(4);
 }
 // formaat: 1 byte versie (1), 1 byte vlag (0 = open, 1 = versleuteld), [16 zout, 12 iv], data
+/* Compact formaat (versie 2): scores als 3 letters per dag (a = 0 … y = 24, _ = leeg),
+   overige gegevens alleen voor de dagen waar ze bestaan. */
+function pakNaarCompact(pak) {
+  const dagen = dagenTussen(pak.van, pak.tot);
+  const D = pak.data.dagen;
+  const letter = (v) => (v == null ? '_' : String.fromCharCode(97 + v));
+  const medLijst = [], md = [], al = [], no = [];
+  dagen.forEach((d, i) => {
+    const e = D[d]; if (!e) return;
+    if (e.medicatie && e.medicatie.length) md.push([i, ...e.medicatie.map((m) => { const k = JSON.stringify([m.naam, m.eenheid, m.hoeveelheid, m.reden || '', m.toelichting || '']); let j = medLijst.indexOf(k); if (j < 0) { medLijst.push(k); j = medLijst.length - 1; } return j; })]);
+    if (e.alcohol != null) al.push([i, e.alcohol]);
+    if (e.notitie) no.push([i, e.notitie]);
+  });
+  return {
+    n: pak.naam, g: pak.gemaakt, v: pak.van, t: pak.tot, i: pak.inhoud,
+    sc: dagen.map((d) => { const e = D[d] || {}; return letter(e.vm) + letter(e.nm) + letter(e.av); }).join(''),
+    m: medLijst.map((k) => JSON.parse(k)), md, al, no,
+    s: (pak.data.instellingen.schema || []).map((w) => [w.datum, w.middel, w.dosis, w.eenheid, w.opmerking || '']),
+  };
+}
+function compactNaarPak(c) {
+  const dagen = dagenTussen(c.v, c.t);
+  const D = {};
+  const getal = (ch) => (ch === '_' ? null : ch.charCodeAt(0) - 97);
+  dagen.forEach((d, i) => {
+    const s3 = c.sc.slice(i * 3, i * 3 + 3);
+    const e = {};
+    ['vm', 'nm', 'av'].forEach((k, j) => { const v = getal(s3[j] || '_'); if (v != null) e[k] = v; });
+    if (Object.keys(e).length) D[d] = e;
+  });
+  const zet = (i, k, v) => { const d = dagen[i]; D[d] = D[d] || {}; D[d][k] = v; };
+  (c.md || []).forEach(([i, ...idx]) => zet(i, 'medicatie', idx.map((j) => { const [naam, eenheid, hoeveelheid, reden, toelichting] = c.m[j]; return { naam, eenheid, hoeveelheid, reden: reden || null, toelichting }; })));
+  (c.al || []).forEach(([i, v]) => zet(i, 'alcohol', v));
+  (c.no || []).forEach(([i, t]) => zet(i, 'notitie', t));
+  return {
+    soort: 'deel', versie: 2, gemaakt: c.g, naam: c.n, van: c.v, tot: c.t, inhoud: c.i,
+    data: { versie: 1, dagen: D, meta: { naam: c.n }, instellingen: { middelen: [], redenen: [], schema: (c.s || []).map(([datum, middel, dosis, eenheid, opmerking], k) => ({ id: 'g' + k, datum, middel, dosis, eenheid, opmerking })) } },
+  };
+}
+
 async function pakNaarLinkdeel(pak, code) {
-  const gecomprimeerd = await stroom(new TextEncoder().encode(JSON.stringify(pak)), CompressionStream);
-  if (!code) return b64url.van(new Uint8Array([1, 0, ...gecomprimeerd]));
+  const gecomprimeerd = await stroom(new TextEncoder().encode(JSON.stringify(pakNaarCompact(pak))), CompressionStream);
+  if (!code) return b64url.van(new Uint8Array([2, 0, ...gecomprimeerd]));
   const zout = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await sleutelUitCode(code, zout), gecomprimeerd));
-  return b64url.van(new Uint8Array([1, 1, ...zout, ...iv, ...ct]));
+  return b64url.van(new Uint8Array([2, 1, ...zout, ...iv, ...ct]));
 }
 async function linkdeelNaarPak(deel, vraagCode) {
   const b = b64url.naar(deel);
-  if (b[0] !== 1) throw new Error('Onbekende linkversie');
+  if (b[0] !== 1 && b[0] !== 2) throw new Error('Onbekende linkversie');
   let gecomprimeerd = b.slice(2);
   if (b[1] === 1) {
     const zout = b.slice(2, 18), iv = b.slice(18, 30), ct = b.slice(30);
@@ -1799,7 +1842,8 @@ async function linkdeelNaarPak(deel, vraagCode) {
       catch { /* verkeerde code: opnieuw vragen */ }
     }
   }
-  return JSON.parse(new TextDecoder().decode(await stroom(gecomprimeerd, DecompressionStream)));
+  const inhoud = JSON.parse(new TextDecoder().decode(await stroom(gecomprimeerd, DecompressionStream)));
+  return b[0] === 2 ? compactNaarPak(inhoud) : inhoud;
 }
 
 async function maakDeelLink() {
@@ -1815,17 +1859,31 @@ async function maakDeelLink() {
   const basis = location.protocol === 'https:' ? location.origin + location.pathname : APP_URL;
   const link = basis + '#deel=' + (await pakNaarLinkdeel(pak, code));
   const naam = pak.naam || 'mij';
+  const titel = (document.getElementById('deel-titel').value.trim()) || ('Opvolging ' + (pak.naam || '')).trim();
+  const htmlLink = `<a href="${link.replace(/"/g, '&quot;')}">${escapeHtml(titel)}</a>`;
+  const kopieerMetTitel = async () => {
+    if (!window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) return false;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([htmlLink], { type: 'text/html' }), 'text/plain': new Blob([link], { type: 'text/plain' }) })]);
+      return true;
+    } catch { return false; }
+  };
   const inhoud = pak.inhoud.map((k) => ({ scores: 'energiescores', notities: 'notities', medicatie: 'medicatie indien nodig', schema: 'dosiswijzigingen', alcohol: 'alcohol' })[k]).join(', ');
-  const tekst = `Beste,\n\nVia onderstaande link kan je het energiedagboek van ${naam} bekijken: gegevens van ${pak.van} tot ${pak.tot} (${inhoud}).\n\nDe gegevens zitten ${code ? 'versleuteld ' : ''}in de link zelf en openen in je browser in een leesmodus. Je kunt er zelf statistieken, grafieken en PDF-rapporten mee maken. Er wordt niets op een server opgeslagen.\n\n${link}\n\n${code ? 'Je hebt ook een code nodig. Die krijg je apart van mij.\n\n' : ''}Met vriendelijke groeten,\n${pak.naam || ''}`;
+  const tekst = `Beste,\n\nVia onderstaande link kan je het energiedagboek van ${naam} bekijken: gegevens van ${pak.van} tot ${pak.tot} (${inhoud}).\n\n[plak hier de link]\n\nDe gegevens zitten ${code ? 'versleuteld ' : ''}in de link zelf en openen in je browser in een leesmodus. Je kunt er zelf statistieken, grafieken en PDF-rapporten mee maken. Er wordt niets op een server opgeslagen.\n\n${code ? 'Je hebt ook een code nodig. Die krijg je apart van mij.\n\n' : ''}Met vriendelijke groeten,\n${pak.naam || ''}`;
   const lang = link.length > 8000;
   res.innerHTML = `
     ${code ? `<div class="codevak">Code voor de ontvanger<b>${code}</b><span class="klein">Geef deze apart door (sms of telefoon), niet in dezelfde mail.</span></div>` : ''}
     ${lang ? `<p class="klein" style="color:var(--rood)">De link is lang (${link.length.toLocaleString('nl-BE')} tekens), vooral door de notities. Sommige mailprogramma's knippen lange links af. Lukt het openen niet, deel dan zonder notities of gebruik "Als bestand delen".</p>` : ''}
-    <div class="knoppen"><button type="button" id="deel-kopieer">Kopieer link</button>${code ? '<button type="button" id="deel-kopieercode">Kopieer code</button>' : ''}</div>`;
+    <ol class="stappen">
+      <li><button type="button" class="primair" id="deel-kopieertitel">Kopieer link “${escapeHtml(titel)}”</button></li>
+      <li>${mail ? `<a class="knop" id="deel-mailknop" href="mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(titel)}&body=${encodeURIComponent(tekst)}">Open mail aan ${escapeHtml(mail)}</a>` : '<span class="klein">Vul hierboven een e-mailadres in en tik opnieuw op <b>Link maken</b>, of plak de link zelf in een bericht.</span>'}</li>
+      <li class="klein">Houd in de mail je vinger op <b>[plak hier de link]</b>, selecteer die tekst en kies <b>Plak</b>. Je ontvanger ziet dan alleen de klikbare titel.</li>
+    </ol>
+    <div class="knoppen"><button type="button" id="deel-kopieer">Kopieer gewone link</button>${code ? '<button type="button" id="deel-kopieercode">Kopieer code</button>' : ''}</div>`;
+  document.getElementById('deel-kopieertitel').addEventListener('click', async () => { st.textContent = (await kopieerMetTitel()) ? `Link "${titel}" gekopieerd ✓. Plak hem in je mail.` : 'Kopiëren met titel lukte niet; gebruik "Kopieer gewone link".'; });
   document.getElementById('deel-kopieer').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); st.textContent = 'Link gekopieerd ✓'; } catch { st.textContent = 'Kopiëren lukte niet.'; } });
   if (code) document.getElementById('deel-kopieercode').addEventListener('click', async () => { try { await navigator.clipboard.writeText(code); st.textContent = 'Code gekopieerd ✓'; } catch { st.textContent = 'Kopiëren lukte niet.'; } });
-  st.textContent = `Link gemaakt ✓ (${Object.keys(pak.data.dagen).length} dagen, ${link.length.toLocaleString('nl-BE')} tekens).${mail ? ' Je mailprogramma opent nu.' : ''}`;
-  if (mail) location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent('Energiedagboek van ' + naam)}&body=${encodeURIComponent(tekst)}`;
+  st.textContent = `Link gemaakt ✓ (${Object.keys(pak.data.dagen).length} dagen, ${link.length.toLocaleString('nl-BE')} tekens). Volg de stappen hieronder.`;
   window.__laatsteDeelLink = link; // voor testen
 }
 
