@@ -204,3 +204,24 @@ summary { color: var(--accent); font-size: 14px; cursor: pointer; }
   padding: 8px 10px; border-radius: 10px; max-width: 240px; box-shadow: 0 4px 16px rgba(0,0,0,.2);
 }
 #tooltip .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px rgba(127,127,127,.6); }
+
+/* ---------- medicatie ---------- */
+.medlijst { list-style: none; margin: 0 0 4px; padding: 0; }
+.medlijst li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--lijn); font-size: 15px; }
+.medlijst li:last-child { border-bottom: 0; }
+.wegknop { width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; color: var(--zacht); font-size: 14px; flex: none; }
+.medform { margin-top: 8px; }
+.medform .lbl { font-size: 13px; color: var(--zacht); margin: 10px 0 4px; }
+.medform > input { margin-top: 10px; }
+.chips.wrap { flex-wrap: wrap; overflow: visible; }
+.dosisrij { display: flex; align-items: center; gap: 8px; }
+.dosisrij input { width: 120px; flex: none; }
+.dosisrij span { color: var(--zacht); }
+.nieuwrij { display: flex; gap: 6px; margin-top: 10px; }
+.nieuwrij input { min-width: 0; }
+.nieuwrij input:first-child { flex: 2; }
+.nieuwrij input:not(:first-child) { flex: 1; }
+.mini .mdot { width: 5px; height: 5px; border-radius: 50%; background: var(--tekst); margin: 0 auto; }
+.mini .mdot.uit { visibility: hidden; }
+.subkop { font-size: 14px; margin: 16px 0 4px; }
+td { white-space: nowrap; } td:first-child { white-space: normal; }

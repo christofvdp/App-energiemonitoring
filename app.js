@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.1.0';
+const VERSIE = '0.2.0';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -68,7 +68,7 @@ function bewaar() {
 function dag(s) { return data.dagen[s] || { vm: null, nm: null, av: null, notitie: '' }; }
 function zetDag(s, veranderingen) {
   const huidig = { ...dag(s), ...veranderingen, gewijzigd: new Date().toISOString() };
-  const leeg = DELEN.every((d) => huidig[d.key] == null) && !(huidig.notitie || '').trim();
+  const leeg = DELEN.every((d) => huidig[d.key] == null) && !(huidig.notitie || '').trim() && !(huidig.medicatie || []).length;
   if (leeg) delete data.dagen[s]; else data.dagen[s] = huidig;
   return bewaar();
 }
@@ -76,6 +76,13 @@ function dagGemiddelde(e) {
   const w = DELEN.map((d) => e[d.key]).filter((v) => v != null);
   return w.length ? w.reduce((a, b) => a + b, 0) / w.length : null;
 }
+
+function instellingen() {
+  if (!data.instellingen) data.instellingen = { middelen: [], redenen: ['Hoofdpijn', 'Pijn', 'Onrust', 'Slaapproblemen'] };
+  return data.instellingen;
+}
+const medTekst = (m) => `${m.naam} ${fmtGetal(m.hoeveelheid)} ${m.eenheid}`.trim();
+const fmtGetal = (v) => (v == null || v === '' ? '' : Number(v).toLocaleString('nl-BE', { maximumFractionDigits: 2, useGrouping: false }));
 
 // Vraag Safari om de opslag niet automatisch op te ruimen.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -189,6 +196,8 @@ function tekenDag() {
   DELEN.forEach((d) => toonDagdeel(d.key));
   if (document.activeElement !== elNotitie) elNotitie.value = e.notitie || '';
   elOpgeslagen.textContent = '';
+  medFormOpen = false;
+  tekenMed();
   tekenMini();
   zetTitel();
 }
@@ -229,9 +238,125 @@ function tekenMini() {
     if (s === gekozenDatum) b.classList.add('huidig');
     b.setAttribute('aria-label', datumLang(s));
     b.innerHTML = DELEN.map((d) => `<span class="cel" style="${e[d.key] != null ? 'background:' + kleurVan(e[d.key]) : ''}"></span>`).join('') +
-      `<span class="dg">${ontleed(s).getDate()}</span>`;
+      `<span class="dg">${ontleed(s).getDate()}</span><span class="mdot${(e.medicatie || []).length ? '' : ' uit'}"></span>`;
     b.addEventListener('click', () => gaNaar(s));
     el.appendChild(b);
+  });
+}
+
+
+/* ------------------------------------------------------------------ */
+/* MEDICATIE indien nodig                                              */
+/* ------------------------------------------------------------------ */
+let medFormOpen = false;
+let medKeuze = { middelId: null, reden: null };
+const nieuwId = () => Math.random().toString(36).slice(2, 10);
+
+function tekenMed() {
+  const lijst = dag(gekozenDatum).medicatie || [];
+  const { middelen, redenen } = instellingen();
+  const elLijst = document.getElementById('medlijst');
+  const elForm = document.getElementById('medformulier');
+
+  elLijst.innerHTML = lijst.length
+    ? `<ul class="medlijst">${lijst.map((m, i) => `
+        <li><div><b>${escapeHtml(medTekst(m))}</b>${m.reden ? ` · ${escapeHtml(m.reden)}` : ''}${m.toelichting ? `<div class="klein" style="margin:2px 0 0">${escapeHtml(m.toelichting)}</div>` : ''}</div>
+        <button type="button" class="wegknop" data-i="${i}" aria-label="Verwijder">✕</button></li>`).join('')}</ul>`
+    : `<p class="klein" style="margin-top:0">Niets genoteerd voor deze dag.</p>`;
+  elLijst.querySelectorAll('.wegknop').forEach((b) => b.addEventListener('click', () => {
+    if (!confirm('Deze inname verwijderen?')) return;
+    const nieuw = [...lijst]; nieuw.splice(Number(b.dataset.i), 1);
+    zetDag(gekozenDatum, { medicatie: nieuw }); tekenMed(); tekenMini();
+  }));
+
+  if (!middelen.length) {
+    elForm.innerHTML = `<p class="klein">Stel eerst je middelen in.</p><div class="knoppen"><button type="button" id="naarmedinst">Middelen instellen</button></div>`;
+    document.getElementById('naarmedinst').addEventListener('click', () => { toonView('meer'); document.getElementById('medinstellingen').scrollIntoView(); });
+    return;
+  }
+  if (!medFormOpen) {
+    elForm.innerHTML = `<div class="knoppen"><button type="button" id="medplus">+ Inname toevoegen</button></div>`;
+    document.getElementById('medplus').addEventListener('click', () => {
+      medFormOpen = true;
+      medKeuze = { middelId: middelen.some((m) => m.id === medKeuze.middelId) ? medKeuze.middelId : middelen[0].id, reden: null };
+      tekenMed();
+    });
+    return;
+  }
+  const gekozen = middelen.find((m) => m.id === medKeuze.middelId) || middelen[0];
+  elForm.innerHTML = `
+    <div class="medform">
+      <div class="lbl">Middel</div>
+      <div class="chips wrap">${middelen.map((m) => `<button type="button" data-m="${m.id}" class="${m.id === gekozen.id ? 'aan' : ''}">${escapeHtml(m.naam)}</button>`).join('')}</div>
+      <div class="lbl">Hoeveelheid</div>
+      <div class="dosisrij"><input type="text" inputmode="decimal" id="meddosis" value="${fmtGetal(gekozen.standaard)}" placeholder="0"><span>${escapeHtml(gekozen.eenheid || '')}</span></div>
+      <div class="lbl">Reden</div>
+      <div class="chips wrap">${redenen.map((r) => `<button type="button" data-r="${escapeHtml(r)}" class="${r === medKeuze.reden ? 'aan' : ''}">${escapeHtml(r)}</button>`).join('')}</div>
+      <input type="text" id="medtoelichting" placeholder="Toelichting (optioneel)">
+      <div class="knoppen">
+        <button type="button" id="medannuleer">Annuleren</button>
+        <button type="button" class="primair" id="medbewaar">Bewaren</button>
+      </div>
+    </div>`;
+  elForm.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => { medKeuze.middelId = b.dataset.m; tekenMed(); }));
+  elForm.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => {
+    medKeuze.reden = medKeuze.reden === b.dataset.r ? null : b.dataset.r;
+    elForm.querySelectorAll('[data-r]').forEach((x) => x.classList.toggle('aan', x.dataset.r === medKeuze.reden));
+  }));
+  document.getElementById('medannuleer').addEventListener('click', () => { medFormOpen = false; tekenMed(); });
+  document.getElementById('medbewaar').addEventListener('click', () => {
+    const ruw = document.getElementById('meddosis').value.replace(',', '.').trim();
+    const dosis = ruw === '' ? null : Number(ruw);
+    if (ruw !== '' && (Number.isNaN(dosis) || dosis < 0)) { alert('Vul een geldige hoeveelheid in, bv. 500 of 0,5.'); return; }
+    const item = { middelId: gekozen.id, naam: gekozen.naam, eenheid: gekozen.eenheid || '', hoeveelheid: dosis, reden: medKeuze.reden, toelichting: document.getElementById('medtoelichting').value.trim() };
+    zetDag(gekozenDatum, { medicatie: [...(dag(gekozenDatum).medicatie || []), item] });
+    medFormOpen = false; tekenMed(); tekenMini();
+  });
+}
+
+function tekenMedInstellingen() {
+  const inst = instellingen();
+  const el = document.getElementById('medinstellingen');
+  el.innerHTML = `
+    <h2>Medicatie: middelen</h2>
+    ${inst.middelen.length ? `<ul class="medlijst">${inst.middelen.map((m) => `
+      <li><div><b>${escapeHtml(m.naam)}</b> <span class="klein">standaard ${m.standaard != null ? fmtGetal(m.standaard) + ' ' : ''}${escapeHtml(m.eenheid || '')}</span></div>
+      <button type="button" class="wegknop" data-weg-m="${m.id}" aria-label="Verwijder ${escapeHtml(m.naam)}">✕</button></li>`).join('')}</ul>` : '<p class="klein" style="margin-top:0">Nog geen middelen.</p>'}
+    <div class="nieuwrij">
+      <input type="text" id="nm-naam" placeholder="Naam middel">
+      <input type="text" inputmode="decimal" id="nm-dosis" placeholder="Dosis">
+      <input type="text" id="nm-eenheid" value="mg" placeholder="eenheid">
+    </div>
+    <div class="knoppen"><button type="button" id="nm-voegtoe">Middel toevoegen</button></div>
+
+    <h2 style="margin-top:20px">Medicatie: redenen</h2>
+    <div class="chips wrap">${inst.redenen.map((r, i) => `<button type="button" class="aan" data-weg-r="${i}">${escapeHtml(r)} ✕</button>`).join('')}</div>
+    <div class="nieuwrij"><input type="text" id="nr-naam" placeholder="Nieuwe reden"></div>
+    <div class="knoppen"><button type="button" id="nr-voegtoe">Reden toevoegen</button></div>
+    <p class="klein">Verwijder je een middel of reden, dan blijven eerder genoteerde innames gewoon bewaard.</p>`;
+
+  el.querySelectorAll('[data-weg-m]').forEach((b) => b.addEventListener('click', () => {
+    const m = inst.middelen.find((x) => x.id === b.dataset.wegM);
+    if (!confirm(`"${m.naam}" uit de lijst halen?`)) return;
+    inst.middelen = inst.middelen.filter((x) => x.id !== m.id); bewaar(); tekenMedInstellingen();
+  }));
+  el.querySelectorAll('[data-weg-r]').forEach((b) => b.addEventListener('click', () => {
+    const r = inst.redenen[Number(b.dataset.wegR)];
+    if (!confirm(`Reden "${r}" uit de lijst halen?`)) return;
+    inst.redenen.splice(Number(b.dataset.wegR), 1); bewaar(); tekenMedInstellingen();
+  }));
+  document.getElementById('nm-voegtoe').addEventListener('click', () => {
+    const naam = document.getElementById('nm-naam').value.trim();
+    if (!naam) { alert('Geef het middel een naam.'); return; }
+    const ruw = document.getElementById('nm-dosis').value.replace(',', '.').trim();
+    const standaard = ruw === '' || Number.isNaN(Number(ruw)) ? null : Number(ruw);
+    inst.middelen.push({ id: nieuwId(), naam, eenheid: document.getElementById('nm-eenheid').value.trim(), standaard });
+    bewaar(); tekenMedInstellingen();
+  });
+  document.getElementById('nr-voegtoe').addEventListener('click', () => {
+    const r = document.getElementById('nr-naam').value.trim();
+    if (!r || inst.redenen.includes(r)) return;
+    inst.redenen.push(r); bewaar(); tekenMedInstellingen();
   });
 }
 
@@ -295,7 +420,7 @@ function verzamel(p) {
   const dagen = dagenTussen(p.van, p.tot);
   const rijen = dagen.map((s) => {
     const e = data.dagen[s] || {};
-    return { datum: s, vm: e.vm ?? null, nm: e.nm ?? null, av: e.av ?? null, notitie: e.notitie || '', gem: e.vm != null || e.nm != null || e.av != null ? dagGemiddelde(e) : null };
+    return { datum: s, med: e.medicatie || [], vm: e.vm ?? null, nm: e.nm ?? null, av: e.av ?? null, notitie: e.notitie || '', gem: e.vm != null || e.nm != null || e.av != null ? dagGemiddelde(e) : null };
   });
   return rijen;
 }
@@ -341,14 +466,14 @@ function tekenStats() {
         ${[['gem', 'Daggemiddelde'], ...DELEN.map((d) => [d.key, d.label])].map(([k, l]) => `<button type="button" data-r="${k}" class="${reeksKeuze === k ? 'aan' : ''}">${l}</button>`).join('')}
       </div>
       <div class="grafiek" id="g-verloop"></div>
-      <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}</div>
+      <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}${rijen.some((r) => r.med.length) ? '<span>◆ medicatie genomen</span>' : ''}</div>
       <p class="klein">Bolletjes hebben de kleur van hun blok. Tik op de grafiek voor details.</p>
     </div>
 
     <div class="kaart">
       <h2>Kalender</h2>
       <div class="grafiek" id="g-kalender"></div>
-      <p class="klein">Elk vakje is een dag, met van boven naar onder voormiddag, namiddag en avond.</p>
+      <p class="klein">Elk vakje is een dag, met van boven naar onder voormiddag, namiddag en avond. Een wit bolletje rechtsboven betekent: medicatie genomen.</p>
     </div>
 
     <div class="kaart">
@@ -374,6 +499,8 @@ function tekenStats() {
       <p class="klein">sd = standaardafwijking: hoe sterk je scores schommelen.</p>
     </div>
 
+    <div id="medstats"></div>
+
     <div class="kaart">
       <h2>Woorden in je notities</h2>
       <p class="klein" style="margin-top:0">Woorden die op minstens 3 dagen voorkomen, met het verschil in daggemiddelde ten opzichte van dagen zonder dat woord. Dit is verkennend: het toont samenhang, geen oorzaak.</p>
@@ -390,6 +517,7 @@ function tekenStats() {
   grafiekKalender(document.getElementById('g-kalender'), rijen);
   grafiekVerdeling(document.getElementById('g-verdeling'), perDeel);
   grafiekWeekdag(document.getElementById('g-weekdag'), ingevuld);
+  tekenMedStats(rijen, ingevuld);
   tekenWoorden(ingevuld);
   const zoek = document.getElementById('zoekwoord');
   zoek.addEventListener('input', () => { zoekwoord = zoek.value; tekenZoek(ingevuld); });
@@ -435,6 +563,48 @@ function tekenWoorden(ingevuld) {
   el.innerHTML = `<div class="woorden"><div><h3>Bij hogere energie</h3>${lijst(hoog)}</div><div><h3>Bij lagere energie</h3>${lijst(laag)}</div></div>`;
 }
 
+const vergelijkRij = (lbl, a) => `<tr><td>${lbl}</td><td>${a.length}</td>${DELEN.map((d) => `<td>${fmt(gem(a.map((r) => r[d.key]).filter((v) => v != null)))}</td>`).join('')}<td><b>${fmt(gem(a.map((r) => r.gem)))}</b></td></tr>`;
+
+function tekenMedStats(rijen, ingevuld) {
+  const el = document.getElementById('medstats');
+  const innames = rijen.flatMap((r) => r.med.map((m) => ({ ...m, datum: r.datum })));
+  if (!innames.length) { el.innerHTML = ''; return; }
+  const medDagen = rijen.filter((r) => r.med.length);
+  // per middel (op naam, zodat ook oudere innames meetellen)
+  const perMiddel = new Map();
+  innames.forEach((m) => {
+    const k = m.naam + '|' + m.eenheid;
+    if (!perMiddel.has(k)) perMiddel.set(k, { naam: m.naam, eenheid: m.eenheid, n: 0, dagen: new Set(), doses: [] });
+    const x = perMiddel.get(k); x.n++; x.dagen.add(m.datum); if (m.hoeveelheid != null) x.doses.push(m.hoeveelheid);
+  });
+  const perReden = new Map();
+  innames.forEach((m) => { const r = m.reden || 'geen reden'; perReden.set(r, (perReden.get(r) || 0) + 1); });
+
+  const vorigeMed = new Set(medDagen.map((r) => plusDagen(r.datum, 1)));
+  const met = ingevuld.filter((r) => r.med.length);
+  const zonder = ingevuld.filter((r) => !r.med.length);
+  const dagNa = ingevuld.filter((r) => vorigeMed.has(r.datum));
+
+  el.innerHTML = `
+    <div class="kaart">
+      <h2>Medicatie indien nodig</h2>
+      <div class="tegels">
+        <div class="tegel"><div class="lbl">Dagen met medicatie</div><div class="getal">${medDagen.length}<span class="klein" style="margin:0;font-weight:400">/ ${rijen.length}</span></div></div>
+        <div class="tegel"><div class="lbl">Innames</div><div class="getal">${innames.length}</div></div>
+      </div>
+      <table style="margin-top:12px">
+        <thead><tr><th>Middel</th><th>innames</th><th>dagen</th><th>totaal</th><th>gem./keer</th></tr></thead>
+        <tbody>${[...perMiddel.values()].map((x) => `<tr><td>${escapeHtml(x.naam)}</td><td>${x.n}</td><td>${x.dagen.size}</td><td>${x.doses.length ? fmtGetal(som(x.doses)) + ' ' + escapeHtml(x.eenheid) : '–'}</td><td>${x.doses.length ? fmtGetal(Math.round(gem(x.doses) * 100) / 100) : '–'}</td></tr>`).join('')}</tbody>
+      </table>
+      <h3 class="subkop">Redenen</h3>
+      <table><tbody>${[...perReden.entries()].sort((a, b) => b[1] - a[1]).map(([r, n]) => `<tr><td>${escapeHtml(r)}</td><td>${n}×</td></tr>`).join('')}</tbody></table>
+      <h3 class="subkop">Energie en medicatie</h3>
+      <table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
+        <tbody>${vergelijkRij('Dagen met', met)}${vergelijkRij('Dagen zonder', zonder)}${vergelijkRij('Dag erna', dagNa)}</tbody></table>
+      <p class="klein">Let op: medicatie neem je vaak <i>omdat</i> je je minder goed voelt. Lagere scores op die dagen zeggen dus niet dat de medicatie je energie verlaagt. De rij “Dag erna” helpt om het verloop te zien.</p>
+    </div>`;
+}
+
 function tekenZoek(ingevuld) {
   const el = document.getElementById('zoekresultaat');
   const q = zoekwoord.trim().toLowerCase();
@@ -442,7 +612,7 @@ function tekenZoek(ingevuld) {
   const met = ingevuld.filter((r) => r.notitie.toLowerCase().includes(q));
   const zonder = ingevuld.filter((r) => !r.notitie.toLowerCase().includes(q));
   if (!met.length) { el.innerHTML = `<p class="klein">“${escapeHtml(zoekwoord)}” komt in deze periode niet voor in dagen met een score.</p>`; return; }
-  const rij = (lbl, a) => `<tr><td>${lbl}</td><td>${a.length}</td>${DELEN.map((d) => `<td>${fmt(gem(a.map((r) => r[d.key]).filter((v) => v != null)))}</td>`).join('')}<td><b>${fmt(gem(a.map((r) => r.gem)))}</b></td></tr>`;
+  const rij = vergelijkRij;
   el.innerHTML = `<table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
     <tbody>${rij('Met “' + escapeHtml(zoekwoord) + '”', met)}${rij('Zonder', zonder)}</tbody></table>`;
 }
@@ -480,14 +650,15 @@ const sw = (v) => (v == null ? '<span class="sw" style="background:transparent">
 function tipDag(r) {
   const t = `<b>${ontleed(r.datum).toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' })}</b><br>` +
     DELEN.map((d) => `${sw(r[d.key])}${d.kort}: ${r[d.key] ?? '–'}`).join('<br>') +
-    (r.gem != null ? `<br>Gemiddeld: ${fmt(r.gem)}` : '');
+    (r.gem != null ? `<br>Gemiddeld: ${fmt(r.gem)}` : '') +
+    (r.med.length ? `<br>◆ ${r.med.map((m) => escapeHtml(medTekst(m))).join(', ')}` : '');
   const n = r.notitie.trim();
   return t + (n ? `<br><i>${escapeHtml(n.length > 90 ? n.slice(0, 90) + '…' : n)}</i>` : '');
 }
 
 /* Lijngrafiek van één reeks over de tijd */
 function grafiekVerloop(houder, rijen, sleutel) {
-  const W = 340, H = 210, L = 26, R = 8, T = 8, B = 22;
+  const W = 340, H = 216, L = 26, R = 8, T = 8, B = 28;
   const s = svg(W, H);
   const x = (i) => L + (rijen.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (rijen.length - 1));
   const y = (v) => T + (1 - v / 24) * (H - T - B);
@@ -527,6 +698,9 @@ function grafiekVerloop(houder, rijen, sleutel) {
     });
     if (d2) el('path', { d: d2, class: 'gemlijn' }, s);
   }
+
+  // ruitjes onder de x-as op dagen met medicatie
+  rijen.forEach((r, i) => { if (r.med.length) { const cx = x(i), cy = y(0) + 6; el('path', { d: `M${cx} ${cy - 3.5}L${cx + 3.5} ${cy}L${cx} ${cy + 3.5}L${cx - 3.5} ${cy}Z`, fill: 'var(--tekst)' }, s); } });
 
   const puntR = rijen.length > 120 ? 2.5 : rijen.length > 45 ? 3.5 : 4.5;
   waarden.forEach((v, i) => { if (v != null) el('circle', { cx: x(i), cy: y(v), r: puntR, fill: kleurVan(Math.round(v)), class: 'punt' }, s); });
@@ -579,6 +753,7 @@ function grafiekKalender(houder, rijen) {
         const v = r[d.key];
         el('rect', { x: xx, y: yy + j * (ch / 3), width: cw, height: ch / 3 - 1, rx: 2, fill: v == null ? 'var(--rooster)' : kleurVan(v) }, g);
       });
+      if (r.med.length) el('circle', { cx: xx + cw - 5, cy: yy + 5, r: 3, fill: '#ffffff', stroke: '#111111', 'stroke-width': 1.5 }, g);
       const hit = el('rect', { x: xx, y: yy, width: cw, height: ch, class: 'hit' }, g);
       hit.addEventListener('click', (ev) => { ev.stopPropagation(); const b = hit.getBoundingClientRect(); toonTip(tipDag(r), b.left + b.width / 2, b.top); });
     }
@@ -655,14 +830,16 @@ function grafiekWeekdag(houder, ingevuld) {
 /* ------------------------------------------------------------------ */
 function maakPrompt() {
   const p = berekenPeriode();
-  const rijen = verzamel(p).filter((r) => r.gem != null || r.notitie.trim());
+  const rijen = verzamel(p).filter((r) => r.gem != null || r.notitie.trim() || r.med.length);
   const metNotities = document.getElementById('ai-notities').checked;
+  const metMed = document.getElementById('ai-medicatie').checked && rijen.some((r) => r.med.length);
   const focus = document.getElementById('ai-focus').value.trim();
 
   const kopregels = [
     'Ik houd een energiedagboek bij. Per dagdeel (VM = voormiddag, NM = namiddag, AV = avond) geef ik mijn energieniveau een score van 0 (helemaal leeg) tot 24 (topenergie). '
       + 'De schaal is ingedeeld in kleurblokken: 0–3 zwart, 4–7 rood, 8–11 oranje, 12–15 lichtblauw, 16–19 lichtgroen, 20–24 donkergroen.',
-    metNotities ? 'Per dag schrijf ik ook vrije notities.' : 'Ik deel enkel de scores, zonder notities.',
+    metNotities ? 'Per dag schrijf ik ook vrije notities.' : 'Ik deel de scores zonder notities.',
+    metMed ? 'Ik noteer ook medicatie die ik "indien nodig" neem (middel, hoeveelheid, reden). Houd er rekening mee dat ik die vaak neem omdat ik me minder goed voel: kijk dus ook naar de energie op de dag erna en wees voorzichtig met oorzaak en gevolg.' : '',
     '',
     `Periode: ${p.van} tot ${p.tot} (${dagenTussen(p.van, p.tot).length} dagen, waarvan ${rijen.filter((r) => r.gem != null).length} met scores).`,
     '',
@@ -674,10 +851,11 @@ function maakPrompt() {
     'Wees eerlijk als de gegevens te beperkt zijn om iets te besluiten. Geef geen medische diagnose.',
   ];
   if (focus) kopregels.push('', 'Mijn specifieke vraag of focus: ' + focus);
-  kopregels.push('', 'Gegevens (datum; weekdag; VM; NM; AV' + (metNotities ? '; notitie' : '') + '). Een lege waarde betekent niet ingevuld:');
+  kopregels.push('', 'Gegevens (datum; weekdag; VM; NM; AV' + (metMed ? '; medicatie' : '') + (metNotities ? '; notitie' : '') + '). Een lege waarde betekent niet ingevuld:');
 
   const regels = rijen.map((r) => {
     const delen = [r.datum, WEEKDAGEN[weekdagIdx(r.datum)], r.vm ?? '', r.nm ?? '', r.av ?? ''];
+    if (metMed) delen.push(r.med.map((m) => medTekst(m) + (m.reden ? ` (reden: ${m.reden}${m.toelichting ? ', ' + m.toelichting : ''})` : m.toelichting ? ` (${m.toelichting})` : '')).join(', '));
     if (metNotities) delen.push(r.notitie.replace(/\s*\n\s*/g, ' / ').trim());
     return delen.join('; ');
   });
@@ -692,6 +870,7 @@ function tekenAI() {
   document.getElementById('ai-status').textContent = aantal ? `${aantal} dagen met gegevens · ${tekst.length.toLocaleString('nl-BE')} tekens` : 'Geen gegevens in deze periode.';
 }
 document.getElementById('ai-notities').addEventListener('change', tekenAI);
+document.getElementById('ai-medicatie').addEventListener('change', tekenAI);
 document.getElementById('ai-focus').addEventListener('input', () => { document.getElementById('ai-voorbeeld').textContent = maakPrompt().tekst; });
 document.getElementById('ai-kopieer').addEventListener('click', async () => {
   const { tekst } = maakPrompt();
@@ -712,6 +891,7 @@ document.getElementById('ai-kopieer').addEventListener('click', async () => {
 /* MEER-scherm: backup, legende, demo, wissen                         */
 /* ------------------------------------------------------------------ */
 function tekenMeer() {
+  tekenMedInstellingen();
   document.getElementById('legende').innerHTML = BLOKKEN.map((b) =>
     `<div><b style="background:${b.kleur};color:${b.tekst}">${b.min}–${b.max}</b>${b.naam}</div>`).join('');
   const lb = data.meta && data.meta.laatsteBackup;
@@ -754,6 +934,11 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
     const keuze = confirm(`Backup met ${n} dagen gevonden.\n\nOK = samenvoegen met wat er nu staat (de backup wint bij dezelfde dag).\nAnnuleren = niets doen.`);
     if (!keuze) return;
     data.dagen = { ...data.dagen, ...d.dagen };
+    if (d.instellingen) {
+      const inst = instellingen();
+      (d.instellingen.middelen || []).forEach((m) => { if (!inst.middelen.some((x) => x.id === m.id || x.naam === m.naam)) inst.middelen.push(m); });
+      (d.instellingen.redenen || []).forEach((r) => { if (!inst.redenen.includes(r)) inst.redenen.push(r); });
+    }
     bewaar(); tekenMeer();
     st.textContent = `${n} dagen teruggezet ✓`;
   } catch (e) {
@@ -764,7 +949,7 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
 document.getElementById('wisalles').addEventListener('click', () => {
   if (!confirm('Weet je zeker dat je ALLE scores en notities wilt wissen? Dit kan niet ongedaan gemaakt worden.')) return;
   if (!confirm('Laatste kans: heb je een backup? Alles wissen?')) return;
-  data = { versie: 1, dagen: {}, meta: {} };
+  data = { versie: 1, dagen: {}, meta: {}, instellingen: data.instellingen };
   bewaar(); tekenMeer();
 });
 
@@ -789,7 +974,8 @@ document.getElementById('demo').addEventListener('click', () => {
       sport ? 'Gesport: ' + (Math.random() < 0.5 ? 'fietsen.' : 'zwemmen.') : '',
       basis < 11 ? zinnen.slecht[Math.floor(Math.random() * zinnen.slecht.length)] : zinnen.goed[Math.floor(Math.random() * zinnen.goed.length)],
     ].filter(Boolean).join(' ');
-    data.dagen[s] = { vm: r(basis + 1), nm: r(basis - 2), av: r(basis - 3 + (sport ? 2 : 0)), notitie, demo: true, gewijzigd: new Date().toISOString() };
+    const medicatie = basis < 12 && Math.random() < 0.5 ? [{ middelId: null, naam: 'Voorbeeldmiddel', eenheid: 'mg', hoeveelheid: Math.random() < 0.5 ? 500 : 1000, reden: slaap ? 'Slaapproblemen' : 'Hoofdpijn', toelichting: '' }] : [];
+    data.dagen[s] = { vm: r(basis + 1), nm: r(basis - 2), av: r(basis - 3 + (sport ? 2 : 0)), notitie, medicatie, demo: true, gewijzigd: new Date().toISOString() };
     n++;
   }
   bewaar(); tekenMeer();

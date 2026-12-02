@@ -43,10 +43,16 @@
         <textarea id="notitie" rows="7" placeholder="Hoe was je dag? Wat deed je, wat at je, hoe sliep je, wat viel op…"></textarea>
       </div>
 
+      <div class="kaart" id="medkaart">
+        <h2>Medicatie indien nodig</h2>
+        <div id="medlijst"></div>
+        <div id="medformulier"></div>
+      </div>
+
       <div class="kaart">
         <h2>Laatste 14 dagen</h2>
         <div id="minioverzicht" class="mini"></div>
-        <p class="klein">Tik op een dag om hem te openen. Elke dag toont VM / NM / AV van boven naar onder.</p>
+        <p class="klein">Tik op een dag om hem te openen. Elke dag toont VM / NM / AV van boven naar onder. Een stip betekent: medicatie genomen.</p>
       </div>
     </section>
 
@@ -63,6 +69,7 @@
         <h2>Analyse met Claude</h2>
         <p class="klein">De app maakt een tekst met je gegevens en een analysevraag. Kopieer die en plak hem in de Claude-app. Je gegevens verlaten je iPhone pas als jij ze zelf plakt.</p>
         <label class="vink"><input type="checkbox" id="ai-notities" checked> Notities meesturen</label>
+        <label class="vink"><input type="checkbox" id="ai-medicatie" checked> Medicatie meesturen</label>
         <label class="veld">Eigen vraag of focus (optioneel)
           <textarea id="ai-focus" rows="3" placeholder="Bv. Heeft sporten invloed op mijn avondenergie?"></textarea>
         </label>
@@ -90,6 +97,8 @@
         <p class="status" id="backupstatus"></p>
         <p class="klein" id="laatstebackup"></p>
       </div>
+
+      <div class="kaart" id="medinstellingen"></div>
 
       <div class="kaart">
         <h2>Kleurenschaal</h2>
