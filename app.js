@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.2.0';
+const VERSIE = '0.3.0';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -451,6 +451,8 @@ function tekenStats() {
   const tegel = (lbl, v) => `<div class="tegel"><div class="lbl">${lbl}</div><div class="getal">${v != null ? `<span class="stip" style="background:${kleurVan(Math.round(v))}"></span>` : ''}${fmt(v)}</div></div>`;
 
   el.innerHTML = `
+    <div class="kaart" id="rapportkaart"></div>
+
     <div class="kaart">
       <h2>Samenvatting</h2>
       <div class="tegels">
@@ -518,6 +520,7 @@ function tekenStats() {
   grafiekVerdeling(document.getElementById('g-verdeling'), perDeel);
   grafiekWeekdag(document.getElementById('g-weekdag'), ingevuld);
   tekenMedStats(rijen, ingevuld);
+  tekenRapportKaart();
   tekenWoorden(ingevuld);
   const zoek = document.getElementById('zoekwoord');
   zoek.addEventListener('input', () => { zoekwoord = zoek.value; tekenZoek(ingevuld); });
@@ -565,8 +568,7 @@ function tekenWoorden(ingevuld) {
 
 const vergelijkRij = (lbl, a) => `<tr><td>${lbl}</td><td>${a.length}</td>${DELEN.map((d) => `<td>${fmt(gem(a.map((r) => r[d.key]).filter((v) => v != null)))}</td>`).join('')}<td><b>${fmt(gem(a.map((r) => r.gem)))}</b></td></tr>`;
 
-function tekenMedStats(rijen, ingevuld) {
-  const el = document.getElementById('medstats');
+function tekenMedStats(rijen, ingevuld, el = document.getElementById('medstats')) {
   const innames = rijen.flatMap((r) => r.med.map((m) => ({ ...m, datum: r.datum })));
   if (!innames.length) { el.innerHTML = ''; return; }
   const medDagen = rijen.filter((r) => r.med.length);
@@ -987,6 +989,123 @@ document.getElementById('demoweg').addEventListener('click', () => {
   bewaar(); tekenMeer();
   alert(`${n} dagen voorbeelddata gewist.`);
 });
+
+
+/* ------------------------------------------------------------------ */
+/* PDF-RAPPORT (via het afdrukvenster van iOS → bewaren als PDF)      */
+/* ------------------------------------------------------------------ */
+const RAPPORT_ONDERDELEN = [
+  ['samenvatting', 'Samenvatting en cijfers'],
+  ['grafieken', 'Grafieken'],
+  ['medicatie', 'Medicatie'],
+  ['dagen', 'Dag-per-dag overzicht'],
+  ['notities', 'Notities in het dagoverzicht'],
+];
+let rapportOpen = false;
+function rapportOpties() {
+  const inst = instellingen();
+  if (!inst.rapport) inst.rapport = { samenvatting: true, grafieken: true, medicatie: true, dagen: true, notities: false };
+  return inst.rapport;
+}
+
+function tekenRapportKaart() {
+  const el = document.getElementById('rapportkaart');
+  if (!el) return;
+  if (!rapportOpen) {
+    el.innerHTML = `<div class="kaartkop"><h2 style="margin:0">PDF-rapport</h2><button type="button" id="rapportopen">Maken…</button></div>
+      <p class="klein">Een overzicht van de gekozen periode om te bewaren of te delen.</p>`;
+    document.getElementById('rapportopen').addEventListener('click', () => { rapportOpen = true; tekenRapportKaart(); });
+    return;
+  }
+  const o = rapportOpties();
+  const p = berekenPeriode();
+  el.innerHTML = `<h2>PDF-rapport</h2>
+    <p class="klein" style="margin-top:0">Periode: ${datumKort(p.van)} ${ontleed(p.van).getFullYear()} – ${datumKort(p.tot)} ${ontleed(p.tot).getFullYear()}. Kies hierboven een andere periode als je wilt.</p>
+    ${RAPPORT_ONDERDELEN.map(([k, l]) => `<label class="vink"><input type="checkbox" data-o="${k}" ${o[k] ? 'checked' : ''} ${k === 'notities' && !o.dagen ? 'disabled' : ''}> ${l}</label>`).join('')}
+    <div class="knoppen">
+      <button type="button" id="rapportsluit">Annuleren</button>
+      <button type="button" class="primair" id="rapportmaak">Maak PDF</button>
+    </div>
+    <p class="klein">Het afdrukvenster opent. Tik daar rechtsboven op het deel-icoon en kies <b>Bewaar in Bestanden</b>, of deel de PDF via Mail of WhatsApp.</p>`;
+  el.querySelectorAll('[data-o]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.o] = c.checked; bewaar(); tekenRapportKaart(); }));
+  document.getElementById('rapportsluit').addEventListener('click', () => { rapportOpen = false; tekenRapportKaart(); });
+  document.getElementById('rapportmaak').addEventListener('click', maakRapport);
+}
+
+function bouwRapport() {
+  const o = rapportOpties();
+  const p = berekenPeriode();
+  const rijen = verzamel(p);
+  const ingevuld = rijen.filter((r) => r.gem != null);
+  const perDeel = {};
+  DELEN.forEach((d) => { perDeel[d.key] = rijen.map((r) => r[d.key]).filter((v) => v != null); });
+  const dagGem = ingevuld.map((r) => r.gem);
+  const vak = (v) => (v == null ? '<td class="rv"></td>' : `<td class="rv" style="background:${blokVan(v).kleur};color:${blokVan(v).tekst}">${v}</td>`);
+  const vakGem = (v) => (v == null ? '<td class="rv"></td>' : `<td class="rv" style="background:${blokVan(Math.round(v)).kleur};color:${blokVan(Math.round(v)).tekst}">${fmt(v)}</td>`);
+
+  const r = document.getElementById('rapport');
+  r.innerHTML = `
+    <header class="rkop">
+      <h1>Energiedagboek</h1>
+      <p>${datumLang(p.van)} – ${datumLang(p.tot)} · ${rijen.length} dagen, waarvan ${ingevuld.length} met scores</p>
+      <p class="rlegende">Schaal 0–24: ${BLOKKEN.map((b) => `<span><i style="background:${b.kleur}"></i>${b.min}–${b.max}</span>`).join('')}</p>
+    </header>
+    ${o.samenvatting ? `
+    <section class="rsectie">
+      <h2>Samenvatting</h2>
+      <table class="rtabel">
+        <thead><tr><th></th><th>n</th><th>gemiddelde</th><th>mediaan</th><th>min</th><th>max</th><th>sd</th></tr></thead>
+        <tbody>${[...DELEN.map((d) => [d.label, perDeel[d.key]]), ['Daggemiddelde', dagGem]].map(([l, a]) => `
+          <tr><td>${l}</td><td>${a.length}</td>${vakGem(gem(a))}<td>${fmt(mediaan(a))}</td><td>${a.length ? fmtKort(Math.min(...a)) : '–'}</td><td>${a.length ? fmtKort(Math.max(...a)) : '–'}</td><td>${fmt(sd(a))}</td></tr>`).join('')}</tbody>
+      </table>
+      <h3>Gemiddelde per weekdag</h3>
+      <table class="rtabel"><thead><tr>${WEEKDAGEN.map((w) => `<th>${w}</th>`).join('')}</tr></thead>
+        <tbody><tr>${WEEKDAGEN.map((_, i) => vakGem(gem(ingevuld.filter((x) => weekdagIdx(x.datum) === i).map((x) => x.gem)))).join('')}</tr></tbody></table>
+    </section>` : ''}
+    ${o.grafieken && ingevuld.length ? `
+    <section class="rsectie grafiek"><h2>Verloop daggemiddelde</h2><div id="r-verloop"></div>
+      <p class="rklein">Lijn: daggemiddelde${rijen.length >= 14 ? ' · stippellijn: 7-daags gemiddelde' : ''}${rijen.some((x) => x.med.length) ? ' · ◆ medicatie genomen' : ''}</p></section>
+    <section class="rsectie grafiek"><h2>Tijd per kleurblok</h2><div id="r-verdeling"></div></section>
+    <section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
+      <p class="rklein">Per dag van boven naar onder: voormiddag, namiddag, avond. Wit bolletje: medicatie genomen.</p></section>` : ''}
+    ${o.medicatie ? '<div id="r-med"></div>' : ''}
+    ${o.dagen ? `
+    <section class="rsectie-los">
+      <h2>Dag per dag</h2>
+      <table class="rtabel rdagen">
+        <thead><tr><th>Datum</th><th>VM</th><th>NM</th><th>AV</th><th>Gem.</th><th>Medicatie</th>${o.notities ? '<th>Notitie</th>' : ''}</tr></thead>
+        <tbody>${rijen.filter((x) => x.gem != null || x.med.length || (o.notities && x.notitie.trim())).map((x) => `
+          <tr><td class="rdatum">${WEEKDAGEN[weekdagIdx(x.datum)]} ${ontleed(x.datum).toLocaleDateString('nl-BE', { day: 'numeric', month: 'numeric', year: '2-digit' })}</td>
+          ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td>
+          <td class="rtekst">${x.med.map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` <span class="rgrijs">(${escapeHtml(m.reden)})</span>` : '')).join('<br>')}</td>
+          ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
+      </table>
+    </section>` : ''}
+    <footer class="rvoet">Gemaakt op ${new Date().toLocaleString('nl-BE')} met Energiedagboek ${VERSIE}</footer>`;
+
+  if (o.grafieken && ingevuld.length) {
+    grafiekVerloop(document.getElementById('r-verloop'), rijen, 'gem');
+    grafiekVerdeling(document.getElementById('r-verdeling'), perDeel);
+    grafiekKalender(document.getElementById('r-kalender'), rijen);
+  }
+  if (o.medicatie) {
+    tekenMedStats(rijen, ingevuld, document.getElementById('r-med'));
+    const k = document.querySelector('#r-med .kaart');
+    if (k) k.className = 'rsectie';
+  }
+}
+
+function maakRapport() {
+  slaNotitieNuOp();
+  bouwRapport();
+  const p = berekenPeriode();
+  const oudeTitel = document.title;
+  document.title = `Energiedagboek ${p.van} tot ${p.tot}`; // wordt de bestandsnaam van de PDF
+  setTimeout(() => {
+    window.print();
+    setTimeout(() => { document.title = oudeTitel; }, 1000);
+  }, 50);
+}
 
 /* ------------------------------------------------------------------ */
 /* Start                                                              */
