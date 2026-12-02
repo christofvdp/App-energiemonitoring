@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.14.1';
+const VERSIE = '0.15.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -678,7 +678,7 @@ function tipDag(r) {
     (r.med.length ? `<br>◆ ${r.med.map((m) => escapeHtml(medTekst(m))).join(', ')}` : '') +
     (r.alc != null ? `<br>Alcohol: ${fmtGetal(r.alc)} eenh.` : '') +
     (r.sl != null ? `<br>Slaap: ${r.sl}/10` : '') +
-    (r.wk != null ? `<br>Werk: ${r.wk === 0 ? 'vrij' : fmtGetal(r.wk) + ' u'}` : '') +
+    (r.wk != null ? `<br>Werk: ${fmtUren(r.wk)}` : '') +
     vasteDosissen(r.datum).map((x) => `<br>${escapeHtml(x.middel)} ${fmtGetal(x.dosis)} ${escapeHtml(x.eenheid)}/dag`).join('');
   const n = r.notitie.trim();
   return t + (n ? `<br><i>${escapeHtml(n.length > 90 ? n.slice(0, 90) + '…' : n)}</i>` : '');
@@ -1237,9 +1237,18 @@ function tekenWerk() {
   const v = dag(gekozenDatum).werk;
   const w = document.getElementById('werkwaarde');
   w.className = 'waarde' + (v == null ? ' leeg' : '');
-  w.textContent = v == null ? 'niet ingevuld' : v === 0 ? 'vrij' : `${fmtGetal(v)} u`;
+  w.textContent = v == null ? 'niet ingevuld' : fmtUren(v);
   document.getElementById('werkwis').hidden = v == null || !!leesmodus;
   document.querySelectorAll('[data-werk]').forEach((b) => b.classList.toggle('aan', v != null && Number(b.dataset.werk) === v));
+}
+// Werkuren tonen: '2 u 19' bij exacte minuten, '7,5 u' bij halve uren, 'vrij' bij 0.
+function fmtUren(v) {
+  if (v == null) return '';
+  if (v === 0) return 'vrij';
+  const min = Math.round(v * 60);
+  if (min % 30 === 0) return `${fmtGetal(min / 60)} u`;
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} u ${String(min % 60).padStart(2, '0')}`;
 }
 function zetWerk(v) { zetDag(gekozenDatum, { werk: v == null ? null : Math.max(0, Math.min(24, Math.round(v * 2) / 2)) }); tekenWerk(); }
 document.querySelectorAll('[data-werk]').forEach((b) => b.addEventListener('click', () => zetWerk(Number(b.dataset.werk))));
@@ -1253,7 +1262,19 @@ function tekenWerkStats(rijen, ingevuld, el = document.getElementById('werkstats
   const werkdagen = met.filter((r) => r.wk > 0);
   const totaal = som(met.map((r) => r.wk));
   const perDatum = Object.fromEntries(rijen.map((r) => [r.datum, r]));
-  const G = [['Vrij (0 u)', (a) => a === 0], ['½ – 4 u', (a) => a > 0 && a <= 4], ['4½ – 8 u', (a) => a > 4 && a <= 8], ['Meer dan 8 u', (a) => a > 8]];
+  // groepen volgens de eigen gegevens: vrij + drie even grote groepen werkdagen (weinig / gemiddeld / veel)
+  const drieGroepen = (waarden, fmtW) => {
+    const w = [...waarden].sort((a, b) => a - b);
+    if (w.length < 6) return [[`Gewerkt (${fmtW(w[0] ?? 0)} – ${fmtW(w[w.length - 1] ?? 0)})`, () => true]];
+    const g1 = w[Math.floor(w.length / 3) - 1], g2 = w[Math.floor((2 * w.length) / 3) - 1];
+    const boven = (x) => w.find((v) => v > x) ?? x;
+    return [
+      [`Weinig (${fmtW(w[0])} – ${fmtW(g1)})`, (a) => a <= g1],
+      [`Gemiddeld (${fmtW(boven(g1))} – ${fmtW(g2)})`, (a) => a > g1 && a <= g2],
+      [`Veel (${fmtW(boven(g2))} – ${fmtW(w[w.length - 1])})`, (a) => a > g2],
+    ];
+  };
+  const G = [['Vrij (0 u)', (a) => a === 0], ...drieGroepen(werkdagen.map((r) => r.wk), fmtUren).map(([l, f]) => [l, (a) => a > 0 && f(a)])];
   const zelfde = (f) => ingevuld.filter((r) => r.wk != null && f(r.wk));
   const erna = (f) => ingevuld.filter((r) => { const v = perDatum[plusDagen(r.datum, -1)]; return v && v.wk != null && f(v.wk); });
   // uren per week (maandag-zondag) tegenover gemiddelde energie die week
@@ -1261,16 +1282,17 @@ function tekenWerkStats(rijen, ingevuld, el = document.getElementById('werkstats
   met.forEach((r) => { const ma = plusDagen(r.datum, -weekdagIdx(r.datum)); (weken[ma] = weken[ma] || { uren: 0, dagen: 0, e: [] }); weken[ma].uren += r.wk; weken[ma].dagen++; });
   ingevuld.forEach((r) => { const ma = plusDagen(r.datum, -weekdagIdx(r.datum)); if (weken[ma]) weken[ma].e.push(r.gem); });
   const volleWeken = Object.entries(weken).filter(([, w]) => w.dagen >= 5 && w.e.length >= 4);
-  const WG = [['Tot 20 u', (u) => u <= 20], ['20½ – 32 u', (u) => u > 20 && u <= 32], ['Meer dan 32 u', (u) => u > 32]];
+  const WG = drieGroepen(volleWeken.map(([, w]) => w.uren), (u) => (u === 0 ? '0 u' : fmtUren(u)));
   el.innerHTML = `
     <div class="kaart">
       <h2>Werk</h2>
       <div class="tegels">
         <div class="tegel"><div class="lbl">Werkdagen</div><div class="getal">${werkdagen.length}<span class="klein" style="margin:0;font-weight:400">/ ${met.length} ingevuld</span></div></div>
-        <div class="tegel"><div class="lbl">Uren totaal</div><div class="getal">${fmtGetal(totaal)}</div></div>
+        <div class="tegel"><div class="lbl">Uren totaal</div><div class="getal">${fmt(totaal)}</div></div>
         <div class="tegel"><div class="lbl">Gem. per werkdag</div><div class="getal">${werkdagen.length ? fmt(gem(werkdagen.map((r) => r.wk))) : '–'}</div></div>
         <div class="tegel"><div class="lbl">Gem. per week</div><div class="getal">${fmt((totaal / met.length) * 7)}</div></div>
       </div>
+      <p class="klein">De groepen zijn afgestemd op je eigen gegevens: je werkdagen zijn verdeeld in drie even grote groepen.</p>
       <h3 class="subkop">Energie op dezelfde dag</h3>
       <table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
         <tbody>${G.map(([l, f]) => vergelijkRij(l, zelfde(f))).join('')}</tbody></table>
@@ -1281,7 +1303,7 @@ function tekenWerkStats(rijen, ingevuld, el = document.getElementById('werkstats
       <h3 class="subkop">Uren per week en energie die week</h3>
       <table><thead><tr><th>Uren in de week</th><th>weken</th><th>gem. energie</th></tr></thead>
         <tbody>${WG.map(([l, f]) => { const ws = volleWeken.filter(([, w]) => f(w.uren)); const e = ws.flatMap(([, w]) => w.e); return `<tr><td>${l}</td><td>${ws.length}</td><td><b>${fmt(gem(e))}</b></td></tr>`; }).join('')}</tbody></table>
-      <p class="klein">Alleen weken met minstens 5 ingevulde werkdagen tellen mee.</p>` : ''}
+      <p class="klein">Alleen weken met minstens 5 ingevulde dagen tellen mee (vrije dagen tellen ook als ingevuld).</p>` : ''}
     </div>`;
 }
 
@@ -1863,7 +1885,7 @@ function bouwRapport() {
         <thead><tr><th>Datum</th><th>VM</th><th>NM</th><th>AV</th><th>Gem.</th><th>Slaap</th><th>Werk</th><th>Alc.</th><th>Medicatie</th>${o.notities ? '<th>Notitie</th>' : ''}</tr></thead>
         <tbody>${rijen.filter((x) => x.gem != null || x.med.length || x.alc != null || x.wk != null || x.sl != null || (o.notities && x.notitie.trim())).map((x) => `
           <tr><td class="rdatum">${WEEKDAGEN[weekdagIdx(x.datum)]} ${Number(x.datum.slice(8))}/${Number(x.datum.slice(5, 7))}/${x.datum.slice(2, 4)}</td>
-          ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td><td>${x.sl != null ? x.sl : ''}</td><td>${x.wk != null ? (x.wk === 0 ? 'vrij' : fmtGetal(x.wk) + ' u') : ''}</td><td>${x.alc != null ? fmtGetal(x.alc) : ''}</td>
+          ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td><td>${x.sl != null ? x.sl : ''}</td><td>${x.wk != null ? fmtUren(x.wk) : ''}</td><td>${x.alc != null ? fmtGetal(x.alc) : ''}</td>
           <td class="rtekst">${x.med.map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` <span class="rgrijs">(${escapeHtml(m.reden)})</span>` : '')).join('<br>')}</td>
           ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
       </table>
