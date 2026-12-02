@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.15.0';
+const VERSIE = '0.16.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -465,6 +465,8 @@ function tekenStats() {
   el.innerHTML = `
     <div class="kaart" id="rapportkaart"></div>
 
+    <div class="kaart" id="verbandkaart"></div>
+
     <div class="kaart">
       <h2>Samenvatting</h2>
       <div class="tegels">
@@ -543,6 +545,7 @@ function tekenStats() {
   tekenAlcStats(rijen, ingevuld);
   tekenWerkStats(rijen, ingevuld);
   tekenRapportKaart();
+  tekenVerbanden(rijen);
   tekenWoorden(ingevuld);
   const zoek = document.getElementById('zoekwoord');
   zoek.addEventListener('input', () => { zoekwoord = zoek.value; tekenZoek(ingevuld); });
@@ -1787,6 +1790,206 @@ function tekenArtsVragen(rijen, el = document.getElementById('artsvragen'), rapp
   });
 }
 
+
+/* ------------------------------------------------------------------ */
+/* VERBANDEN TUSSEN VARIABELEN (correlaties)                          */
+/* ------------------------------------------------------------------ */
+const ENERGIE_VARS = ['gem', 'vm', 'nm', 'av'];
+function alleVariabelen(rijen) {
+  const heeftIets = (r) => r.gem != null || r.sl != null || r.wk != null || r.alc != null || r.med.length;
+  const lijst = [
+    { key: 'gem', label: 'Energie daggemiddelde', kort: 'Energie dag', f: (r) => r.gem },
+    { key: 'vm', label: 'Energie voormiddag', kort: 'Energie VM', f: (r) => r.vm },
+    { key: 'nm', label: 'Energie namiddag', kort: 'Energie NM', f: (r) => r.nm },
+    { key: 'av', label: 'Energie avond', kort: 'Energie AV', f: (r) => r.av },
+    { key: 'sl', label: 'Slaapscore', kort: 'Slaap', f: (r) => r.sl },
+    { key: 'wk', label: 'Werkuren', kort: 'Werk', f: (r) => r.wk },
+    { key: 'alc', label: 'Alcohol (eenheden)', kort: 'Alcohol', f: (r) => r.alc },
+    { key: 'prn', label: 'Medicatie indien nodig (aantal innames)', kort: 'Med. i.n.', f: (r) => (heeftIets(r) ? r.med.length : null) },
+    ...[...new Set(schemaLijst().map((w) => w.middel))].map((m) => ({ key: 'dos:' + m, label: `${m} (dagdosis)`, kort: m, f: (r) => { const w = dosisOp(m, r.datum); return w ? w.dosis : null; } })),
+  ];
+  return lijst.filter((v) => rijen.some((r) => v.f(r) != null));
+}
+function verbandOpties() {
+  const inst = instellingen();
+  if (!inst.verbanden) inst.verbanden = { vars: ['gem', 'sl', 'wk', 'alc', 'prn'], methode: 'pearson', vertraging: false };
+  return inst.verbanden;
+}
+function rangen(a) {
+  const idx = a.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]);
+  const r = new Array(a.length);
+  for (let i = 0; i < idx.length;) {
+    let j = i; while (j + 1 < idx.length && idx[j + 1][0] === idx[i][0]) j++;
+    const gemRang = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k++) r[idx[k][1]] = gemRang;
+    i = j + 1;
+  }
+  return r;
+}
+const normaalCdf = (z) => { const t = 1 / (1 + 0.2316419 * Math.abs(z)); const d = 0.3989423 * Math.exp(-z * z / 2); const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return z > 0 ? 1 - p : p; };
+function correlatie(xs, ys, methode) {
+  const x = [], y = [];
+  xs.forEach((v, i) => { if (v != null && ys[i] != null) { x.push(v); y.push(ys[i]); } });
+  const n = x.length;
+  if (n < 5) return { r: null, n };
+  const r = methode === 'spearman' ? pearson(rangen(x), rangen(y)) : pearson(x, y);
+  if (r == null) return { r: null, n, constant: true };
+  const z = Math.atanh(Math.max(-0.999999, Math.min(0.999999, r))) * Math.sqrt(n - 3);
+  return { r, n, p: 2 * (1 - normaalCdf(Math.abs(z))), x, y };
+}
+const sterkteTekst = (r) => (Math.abs(r) < 0.1 ? 'geen' : Math.abs(r) < 0.3 ? 'zwak' : Math.abs(r) < 0.5 ? 'matig' : 'sterk');
+// tweekleurige schaal: oranje (negatief) – neutraal – blauw (positief)
+function corKleur(r) {
+  if (r == null) return '#e6e4df';
+  const a = Math.min(1, Math.abs(r));
+  const [n1, n2, n3] = [242, 240, 236];
+  const [k1, k2, k3] = r >= 0 ? [47, 93, 138] : [196, 98, 30];
+  const m = (u, v) => Math.round(u + (v - u) * a);
+  return `rgb(${m(n1, k1)},${m(n2, k2)},${m(n3, k3)})`;
+}
+const fmtP = (p) => (p == null ? '–' : p < 0.001 ? '< 0,001' : fmt(p, 3));
+
+function berekenVerbanden(rijen) {
+  const o = verbandOpties();
+  const beschikbaar = alleVariabelen(rijen);
+  const gekozen = beschikbaar.filter((v) => o.vars.includes(v.key));
+  const reeksen = [];
+  gekozen.forEach((v) => {
+    reeksen.push({ ...v, vals: rijen.map((r) => v.f(r)) });
+    if (o.vertraging && !ENERGIE_VARS.includes(v.key)) reeksen.push({ ...v, key: v.key + '@1', label: v.label + ' – vorige dag', kort: v.kort + ' (−1 d)', vals: rijen.map((r, i) => (i > 0 ? v.f(rijen[i - 1]) : null)) });
+  });
+  const paren = [];
+  const matrix = reeksen.map((a, i) => reeksen.map((b, j) => {
+    if (i === j) return { r: 1, n: a.vals.filter((v) => v != null).length };
+    const c = correlatie(a.vals, b.vals, o.methode);
+    if (j > i && !(a.key.endsWith('@1') && b.key === a.key.slice(0, -2)) && !(b.key.endsWith('@1') && a.key === b.key.slice(0, -2))) paren.push({ a, b, ...c });
+    return c;
+  }));
+  paren.sort((x, y) => Math.abs(y.r ?? 0) - Math.abs(x.r ?? 0));
+  return { o, beschikbaar, reeksen, matrix, paren };
+}
+
+let verbandPaar = null;
+function tekenVerbanden(rijen, el = document.getElementById('verbandkaart'), rapport = false) {
+  if (!el) return;
+  const { o, beschikbaar, reeksen, matrix, paren } = berekenVerbanden(rijen);
+  const methodeNaam = o.methode === 'spearman' ? 'Spearman (rangorde)' : 'Pearson (lineair)';
+  const genoeg = reeksen.length >= 2;
+  // paren van twee energievariabelen hangen vanzelf samen (het daggemiddelde bevat de dagdelen): niet in de ranglijst
+  const geldig = paren.filter((x) => x.r != null && !(ENERGIE_VARS.includes(x.a.key) && ENERGIE_VARS.includes(x.b.key)));
+  el.innerHTML = `
+    <h2>Verbanden tussen variabelen</h2>
+    ${rapport ? `<p class="klein" style="margin-top:0">Methode: ${methodeNaam}${o.vertraging ? ', met vertraging van één dag' : ''}. Variabelen: ${reeksen.map((v) => escapeHtml(v.label)).join(', ')}.</p>` : `
+    <p class="klein" style="margin-top:0">Kies twee of meer variabelen. De app berekent voor elk paar de correlatiecoëfficiënt r (−1 tot +1) over de gekozen periode, met alleen de dagen waarop beide zijn ingevuld.</p>
+    <div class="varkeuze">${beschikbaar.map((v) => `<label class="vink"><input type="checkbox" data-var="${escapeHtml(v.key)}" ${o.vars.includes(v.key) ? 'checked' : ''}> ${escapeHtml(v.label)}</label>`).join('')}</div>
+    <label class="vink"><input type="checkbox" id="vb-vertraging" ${o.vertraging ? 'checked' : ''}> Ook de vorige dag meenemen (bv. alcohol of werk van gisteren)</label>
+    <label class="veld">Methode<select id="vb-methode"><option value="pearson" ${o.methode !== 'spearman' ? 'selected' : ''}>Pearson (lineair verband)</option><option value="spearman" ${o.methode === 'spearman' ? 'selected' : ''}>Spearman (rangorde, robuuster bij scores en uitschieters)</option></select></label>`}
+    ${genoeg ? `
+      <section>
+      <h3 class="subkop">Correlatiematrix</h3>
+      <div class="grafiek" id="vb-matrix"></div>
+      <div class="corlegende"><span>−1</span><i></i><span>0</span><i class="pos"></i><span>+1</span></div>
+      <p class="klein">Blauw = positief verband (samen hoger), oranje = negatief verband (het ene hoger, het andere lager). Hoe donkerder, hoe sterker. Een ● betekent p &lt; 0,05. "(−1 d)" = de waarde van de vorige dag.${rapport ? '' : ' Tik op een vakje voor de grafiek van dat paar.'}</p>
+      </section>
+      <section>
+      <h3 class="subkop">Sterkste verbanden</h3>
+      <p class="klein" style="margin-top:0">Paren van twee energievariabelen staan niet in deze lijst: die hangen vanzelf samen.</p>
+      ${geldig.length ? `<table class="vbtabel"><thead><tr><th>Paar</th><th>r</th><th>n</th><th>p</th></tr></thead><tbody>${geldig.slice(0, rapport ? 10 : 8).map((x, i) => `
+        <tr data-paar="${i}"><td>${escapeHtml(x.a.kort)} × ${escapeHtml(x.b.kort)}<div class="klein" style="margin:0">${sterkteTekst(x.r)} ${x.r >= 0 ? 'positief' : 'negatief'}</div></td>
+        <td><span class="rstip" style="background:${corKleur(x.r)}"></span>${fmt(x.r, 2)}</td><td>${x.n}</td><td>${fmtP(x.p)}</td></tr>`).join('')}</tbody></table>` : '<p class="klein">Nog te weinig dagen waarop beide variabelen zijn ingevuld (minstens 5 nodig).</p>'}
+      </section>
+      <div id="vb-spreiding"></div>
+      <p class="klein">Lees met voorzichtigheid: een correlatie toont samenhang, geen oorzaak. Bij veel paren lijkt er vanzelf af en toe iets "significant" door toeval. Opeenvolgende dagen lijken op elkaar, waardoor p-waarden te gunstig kunnen uitvallen. Gebruik dit om vragen te stellen, niet om conclusies te trekken.</p>
+      ${rapport ? '' : '<div class="knoppen"><button type="button" id="vb-pdf">PDF van deze analyse</button></div><p class="status" id="vb-status"></p>'}`
+    : '<p class="klein">Vink minstens twee variabelen aan.</p>'}`;
+
+  if (!rapport) {
+    el.querySelectorAll('[data-var]').forEach((c) => c.addEventListener('change', () => {
+      o.vars = [...el.querySelectorAll('[data-var]:checked')].map((x) => x.dataset.var); bewaar(); verbandPaar = null; tekenVerbanden(rijen, el);
+    }));
+    el.querySelector('#vb-vertraging').addEventListener('change', (e) => { o.vertraging = e.target.checked; bewaar(); verbandPaar = null; tekenVerbanden(rijen, el); });
+    el.querySelector('#vb-methode').addEventListener('change', (e) => { o.methode = e.target.value; bewaar(); tekenVerbanden(rijen, el); });
+  }
+  if (!genoeg) return;
+  grafiekMatrix(el.querySelector('#vb-matrix'), reeksen, matrix, rapport ? null : (i, j) => { verbandPaar = [reeksen[i].key, reeksen[j].key]; tekenSpreiding(); });
+  const tekenSpreiding = () => {
+    const doel = el.querySelector('#vb-spreiding');
+    doel.innerHTML = '';
+    const lijst = rapport ? geldig.slice(0, 3) : (() => {
+      if (verbandPaar) { const a = reeksen.find((v) => v.key === verbandPaar[0]), b = reeksen.find((v) => v.key === verbandPaar[1]); if (a && b) return [{ a, b, ...correlatie(a.vals, b.vals, o.methode) }]; }
+      return geldig.slice(0, 1);
+    })();
+    lijst.forEach((x) => {
+      if (x.r == null || !x.x) return;
+      const blok = document.createElement('div');
+      blok.innerHTML = `<h3 class="subkop">${escapeHtml(x.a.label)} × ${escapeHtml(x.b.label)}</h3><p class="klein" style="margin:0">r = ${fmt(x.r, 2)} (${sterkteTekst(x.r)}), n = ${x.n} dagen, p = ${fmtP(x.p)}</p>`;
+      const g = document.createElement('div'); g.className = 'grafiek'; blok.appendChild(g);
+      doel.appendChild(blok);
+      grafiekSpreiding(g, x);
+    });
+  };
+  tekenSpreiding();
+  if (rapport) { const sp = el.querySelector('#vb-spreiding'); [...sp.children].forEach((c) => sp.before(c)); sp.remove(); }
+  if (!rapport) {
+    el.querySelectorAll('[data-paar]').forEach((tr) => tr.addEventListener('click', () => { const x = geldig[Number(tr.dataset.paar)]; verbandPaar = [x.a.key, x.b.key]; tekenSpreiding(); el.querySelector('#vb-spreiding').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }));
+    el.querySelector('#vb-pdf').addEventListener('click', (e) => maakRapport({ verbanden: true }, e.currentTarget, el.querySelector('#vb-status')));
+  }
+}
+
+function grafiekMatrix(houder, reeksen, matrix, opTik) {
+  const n = reeksen.length;
+  const W = 340, L = 96, T = 22;
+  const c = Math.min(44, (W - L) / n);
+  const H = T + c * n + 2;
+  const s = svg(W, H);
+  reeksen.forEach((v, i) => {
+    const t = el('text', { x: L - 6, y: T + i * c + c / 2 + 3, 'text-anchor': 'end' }, s); t.textContent = v.kort.length > 16 ? v.kort.slice(0, 15) + '…' : v.kort;
+    const k = el('text', { x: L + i * c + c / 2, y: T - 8, 'text-anchor': 'middle' }, s); k.textContent = i + 1;
+    const k2 = el('text', { x: 4, y: T + i * c + c / 2 + 3 }, s); k2.textContent = i + 1;
+  });
+  matrix.forEach((rij, i) => rij.forEach((m, j) => {
+    const x = L + j * c, y = T + i * c;
+    const diag = i === j;
+    el('rect', { x: x + 1, y: y + 1, width: c - 2, height: c - 2, rx: 3, fill: diag ? '#d9d7d2' : corKleur(m.r) }, s);
+    if (!diag && m.r != null && c >= 26) {
+      const t = el('text', { x: x + c / 2, y: y + c / 2 + 3, 'text-anchor': 'middle', style: `fill:${Math.abs(m.r) > 0.55 ? '#ffffff' : '#1c1c1e'};font-size:${c >= 36 ? 10 : 8}px;font-weight:600` }, s);
+      t.textContent = fmt(m.r, 2).replace('0,', ',');
+    }
+    if (!diag && m.p != null && m.p < 0.05) el('circle', { cx: x + c - 6, cy: y + 6, r: 2.2, fill: Math.abs(m.r) > 0.55 ? '#ffffff' : '#1c1c1e' }, s);
+    if (!diag && opTik) {
+      const hit = el('rect', { x, y, width: c, height: c, class: 'hit' }, s);
+      hit.addEventListener('click', (ev) => { ev.stopPropagation(); opTik(i, j); const b = hit.getBoundingClientRect(); toonTip(`<b>${escapeHtml(reeksen[i].kort)} × ${escapeHtml(reeksen[j].kort)}</b><br>r = ${m.r == null ? '–' : fmt(m.r, 2)} · n = ${m.n}${m.p != null ? ' · p = ' + fmtP(m.p) : ''}`, b.left + b.width / 2, b.top); });
+    }
+  }));
+  houder.innerHTML = ''; houder.appendChild(s);
+}
+
+function grafiekSpreiding(houder, x) {
+  const W = 340, H = 220, L = 34, R = 10, T = 10, B = 30;
+  const s = svg(W, H);
+  const xs = x.x, ys = x.y;
+  const span = (a) => { const mn = Math.min(...a), mx = Math.max(...a); return mn === mx ? [mn - 1, mx + 1] : [mn - (mx - mn) * 0.05, mx + (mx - mn) * 0.05]; };
+  const [x0, x1] = span(xs), [y0, y1] = span(ys);
+  const px = (v) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
+  const py = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  [0, 0.5, 1].forEach((f) => {
+    const vy = y0 + (y1 - y0) * f, vx = x0 + (x1 - x0) * f;
+    el('line', { x1: L, x2: W - R, y1: py(vy), y2: py(vy), class: 'rooster' }, s);
+    const ty = el('text', { x: L - 4, y: py(vy) + 3, 'text-anchor': 'end' }, s); ty.textContent = fmt(vy, 1);
+    const tx = el('text', { x: px(vx), y: H - B + 13, 'text-anchor': 'middle' }, s); tx.textContent = fmt(vx, 1);
+  });
+  const lx = el('text', { x: (L + W - R) / 2, y: H - 3, 'text-anchor': 'middle', style: 'font-weight:600' }, s); lx.textContent = x.a.kort;
+  const ly = el('text', { x: 10, y: (T + H - B) / 2, 'text-anchor': 'middle', transform: `rotate(-90 10 ${(T + H - B) / 2})`, style: 'font-weight:600' }, s); ly.textContent = x.b.kort;
+  // kleine willekeurige verschuiving zodat gelijke waarden niet volledig overlappen
+  const jit = (i, k) => (((Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1) - 0.5) * 4;
+  xs.forEach((v, i) => el('circle', { cx: px(v) + jit(i, 1), cy: py(ys[i]) + jit(i, 2), r: 3.2, fill: 'var(--accent)', opacity: 0.55 }, s));
+  // regressielijn (kleinste kwadraten)
+  const mx = gem(xs), my = gem(ys);
+  let sxy = 0, sxx = 0; xs.forEach((v, i) => { sxy += (v - mx) * (ys[i] - my); sxx += (v - mx) ** 2; });
+  if (sxx) { const b = sxy / sxx, a = my - b * mx; el('line', { x1: px(x0), y1: py(a + b * x0), x2: px(x1), y2: py(a + b * x1), stroke: 'var(--tekst)', 'stroke-width': 2, 'stroke-dasharray': '6 4' }, s); }
+  houder.innerHTML = ''; houder.appendChild(s);
+}
+
 /* ------------------------------------------------------------------ */
 /* PDF-RAPPORT (via het afdrukvenster van iOS → bewaren als PDF)      */
 /* ------------------------------------------------------------------ */
@@ -1795,6 +1998,7 @@ const RAPPORT_ONDERDELEN = [
   ['grafieken', 'Grafieken'],
   ['medicatie', 'Medicatie'],
   ['vragen', 'Vragen voor mijn arts'],
+  ['verbanden', 'Verbanden tussen variabelen (je keuze)'],
   ['schema', 'Vaste medicatie en dosiswijzigingen'],
   ['alcohol', 'Alcohol'],
   ['slaap', 'Slaap'],
@@ -1806,7 +2010,7 @@ let rapportOpen = false;
 function rapportOpties() {
   const inst = instellingen();
   if (!inst.rapport) inst.rapport = { samenvatting: true, grafieken: true, medicatie: true, dagen: true, notities: false };
-  ['schema', 'alcohol', 'vragen', 'werk', 'slaap'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
+  ['schema', 'alcohol', 'vragen', 'werk', 'slaap', 'verbanden'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
   return inst.rapport;
 }
 
@@ -1832,11 +2036,10 @@ function tekenRapportKaart() {
     <p class="klein">De app maakt de PDF (dit duurt enkele seconden). Daarna opent het deelmenu: kies <b>Bewaar in Bestanden</b>, Mail of WhatsApp.</p>`;
   el.querySelectorAll('[data-o]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.o] = c.checked; bewaar(); tekenRapportKaart(); }));
   document.getElementById('rapportsluit').addEventListener('click', () => { rapportOpen = false; tekenRapportKaart(); });
-  document.getElementById('rapportmaak').addEventListener('click', maakRapport);
+  document.getElementById('rapportmaak').addEventListener('click', () => maakRapport());
 }
 
-function bouwRapport() {
-  const o = rapportOpties();
+function bouwRapport(o = rapportOpties()) {
   const p = berekenPeriode();
   const rijen = verzamel(p);
   const ingevuld = rijen.filter((r) => r.gem != null);
@@ -1873,6 +2076,7 @@ function bouwRapport() {
     <section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
       <p class="rklein">Per dag van boven naar onder: voormiddag, namiddag, avond. Wit bolletje: medicatie genomen.</p></section>` : ''}
     ${o.vragen ? '<div id="r-vragen"></div>' : ''}
+    ${o.verbanden ? '<div id="r-verbanden"></div>' : ''}
     ${o.schema ? '<div id="r-schema"></div>' : ''}
     ${o.medicatie ? '<div id="r-med"></div>' : ''}
     ${o.alcohol ? '<div id="r-alc"></div>' : ''}
@@ -1900,27 +2104,28 @@ function bouwRapport() {
   if (o.medicatie) tekenMedStats(rijen, ingevuld, document.getElementById('r-med'));
   if (o.schema) tekenSchemaStats(rijen, document.getElementById('r-schema'));
   if (o.vragen) tekenArtsVragen(rijen, document.getElementById('r-vragen'), true);
+  if (o.verbanden) tekenVerbanden(rijen, document.getElementById('r-verbanden'), true);
   if (o.alcohol) tekenAlcStats(rijen, ingevuld, document.getElementById('r-alc'));
   if (o.werk) tekenWerkStats(rijen, ingevuld, document.getElementById('r-werk'));
   if (o.slaap) tekenSlaapStats(rijen, ingevuld, document.getElementById('r-slaap'));
   // geen farmacologische uitleg of bronvermeldingen in het rapport
   r.querySelectorAll('.kennisnoot').forEach((e) => e.remove());
-  r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-werk .kaart, #r-slaap .kaart, #r-vragen .kaart').forEach((k) => { k.className = 'rsectie'; });
+  r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-werk .kaart, #r-slaap .kaart, #r-vragen .kaart, #r-verbanden .kaart').forEach((k) => { k.className = 'rsectie'; });
 }
 
 /* De PDF wordt in de app zelf gemaakt (html2canvas + jsPDF), omdat een app op het
    beginscherm van de iPhone het afdrukvenster niet mag openen. */
-async function maakRapport() {
+async function maakRapport(opties, knopEl, statusEl) {
   slaNotitieNuOp();
-  const knop = document.getElementById('rapportmaak');
-  const st = document.getElementById('rapportstatus');
+  const knop = knopEl || document.getElementById('rapportmaak');
+  const st = statusEl || document.getElementById('rapportstatus');
   const zet = (t) => { if (st) st.textContent = t; };
   if (!window.jspdf || !window.html2canvas) { zet('De PDF-onderdelen zijn niet geladen. Open de app één keer met internet en probeer opnieuw.'); return; }
   knop.disabled = true;
   zet('PDF wordt gemaakt…');
   const r = document.getElementById('rapport');
   try {
-    bouwRapport();
+    bouwRapport(opties || rapportOpties());
     r.classList.add('render');
     splitsDagTabel(r);
     await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
