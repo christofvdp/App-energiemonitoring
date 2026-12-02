@@ -3,7 +3,7 @@
     toestemming is verboden. Zie LICENSE. */
 // Zorgt dat de app ook zonder internet opent.
 // Eerst het netwerk (zodat je altijd de nieuwste versie krijgt), anders de bewaarde kopie.
-const CACHE = 'energiedagboek-v4';
+const CACHE = 'energiedagboek-v5';
 const BESTANDEN = ['./', 'index.html', 'style.css', 'app.js', 'kennis.js', 'vendor/jspdf-2.5.1.umd.min.js', 'vendor/html2canvas-1.4.1.min.js', 'vendor/xlsx-0.18.5.full.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -15,7 +15,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // 'no-cache': altijd bij de server nagaan of er een nieuwere versie is (GitHub Pages laat browsers anders tot 10 minuten een oude kopie gebruiken)
+    fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' })
       .then((r) => { const kopie = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, kopie)); return r; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
   );
