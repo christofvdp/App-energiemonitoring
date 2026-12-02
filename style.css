@@ -345,3 +345,8 @@ body.lees #notimportkaart { display: none !important; }
 .wiscode { font-size: 32px; font-weight: 700; letter-spacing: .15em; text-align: center; padding: 8px; margin: 4px 0 10px; background: var(--bg); border-radius: 10px; font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
 #wiscode-in { width: 100%; font: inherit; font-size: 22px; text-align: center; letter-spacing: .2em; color: var(--tekst); background: var(--bg); border: 1px solid var(--lijn); border-radius: 12px; padding: 10px; }
 button:disabled { opacity: .4; cursor: not-allowed; }
+.slaaprij { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; margin-top: 12px; }
+.slaaprij button { min-height: 40px; padding: 0; border-radius: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.slaaprij button.aan { background: var(--accent); color: var(--accent-tekst); border-color: var(--accent); }
+body.lees #slaapkaart .slaaprij button:not(.aan) { opacity: .35; }
+#slaapkaart .kop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

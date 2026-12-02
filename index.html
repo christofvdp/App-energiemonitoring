@@ -38,6 +38,15 @@
       </div>
       <button class="link" id="naarvandaag" hidden>Terug naar vandaag</button>
 
+      <div class="kaart" id="slaapkaart">
+        <div class="kop">
+          <div><h2 style="margin:0">Slaap afgelopen nacht</h2><span class="klein">0 = heel slecht · 10 = uitstekend</span></div>
+          <span class="waarde leeg" id="slaapwaarde">niet ingevuld</span>
+        </div>
+        <div class="slaaprij" role="group" aria-label="Slaapscore"><button type="button" data-slaap="0">0</button><button type="button" data-slaap="1">1</button><button type="button" data-slaap="2">2</button><button type="button" data-slaap="3">3</button><button type="button" data-slaap="4">4</button><button type="button" data-slaap="5">5</button><button type="button" data-slaap="6">6</button><button type="button" data-slaap="7">7</button><button type="button" data-slaap="8">8</button><button type="button" data-slaap="9">9</button><button type="button" data-slaap="10">10</button></div>
+        <button type="button" class="wis" id="slaapwis" hidden>Slaapscore wissen</button>
+      </div>
+
       <div id="dagdelen"></div>
 
       <div class="kaart">

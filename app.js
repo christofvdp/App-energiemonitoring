@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.13.0';
+const VERSIE = '0.14.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -76,7 +76,7 @@ function dag(s) { return data.dagen[s] || { vm: null, nm: null, av: null, notiti
 function zetDag(s, veranderingen) {
   if (leesmodus) return false;
   const huidig = { ...dag(s), ...veranderingen, gewijzigd: new Date().toISOString() };
-  const leeg = DELEN.every((d) => huidig[d.key] == null) && !(huidig.notitie || '').trim() && !(huidig.medicatie || []).length && huidig.alcohol == null && huidig.werk == null;
+  const leeg = DELEN.every((d) => huidig[d.key] == null) && !(huidig.notitie || '').trim() && !(huidig.medicatie || []).length && huidig.alcohol == null && huidig.werk == null && huidig.slaap == null;
   if (leeg) delete data.dagen[s]; else data.dagen[s] = huidig;
   return bewaar();
 }
@@ -209,6 +209,7 @@ function tekenDag() {
   tekenMed();
   tekenAlcohol();
   tekenWerk();
+  tekenSlaap();
   tekenMini();
   zetTitel();
 }
@@ -431,7 +432,7 @@ function verzamel(p) {
   const dagen = dagenTussen(p.van, p.tot);
   const rijen = dagen.map((s) => {
     const e = data.dagen[s] || {};
-    return { datum: s, med: e.medicatie || [], alc: e.alcohol ?? null, wk: e.werk ?? null, vm: e.vm ?? null, nm: e.nm ?? null, av: e.av ?? null, notitie: e.notitie || '', gem: e.vm != null || e.nm != null || e.av != null ? dagGemiddelde(e) : null };
+    return { datum: s, med: e.medicatie || [], alc: e.alcohol ?? null, wk: e.werk ?? null, sl: e.slaap ?? null, vm: e.vm ?? null, nm: e.nm ?? null, av: e.av ?? null, notitie: e.notitie || '', gem: e.vm != null || e.nm != null || e.av != null ? dagGemiddelde(e) : null };
   });
   return rijen;
 }
@@ -515,6 +516,7 @@ function tekenStats() {
     <div id="artsvragen"></div>
     <div id="schemastats"></div>
     <div id="medstats"></div>
+    <div id="slaapstats"></div>
     <div id="alcstats"></div>
     <div id="werkstats"></div>
 
@@ -537,6 +539,7 @@ function tekenStats() {
   tekenArtsVragen(rijen);
   tekenSchemaStats(rijen);
   tekenMedStats(rijen, ingevuld);
+  tekenSlaapStats(rijen, ingevuld);
   tekenAlcStats(rijen, ingevuld);
   tekenWerkStats(rijen, ingevuld);
   tekenRapportKaart();
@@ -674,6 +677,7 @@ function tipDag(r) {
     (r.gem != null ? `<br>Gemiddeld: ${fmt(r.gem)}` : '') +
     (r.med.length ? `<br>◆ ${r.med.map((m) => escapeHtml(medTekst(m))).join(', ')}` : '') +
     (r.alc != null ? `<br>Alcohol: ${fmtGetal(r.alc)} eenh.` : '') +
+    (r.sl != null ? `<br>Slaap: ${r.sl}/10` : '') +
     (r.wk != null ? `<br>Werk: ${r.wk === 0 ? 'vrij' : fmtGetal(r.wk) + ' u'}` : '') +
     vasteDosissen(r.datum).map((x) => `<br>${escapeHtml(x.middel)} ${fmtGetal(x.dosis)} ${escapeHtml(x.eenheid)}/dag`).join('');
   const n = r.notitie.trim();
@@ -863,12 +867,13 @@ function grafiekWeekdag(houder, ingevuld) {
 /* ------------------------------------------------------------------ */
 function maakPrompt() {
   const p = berekenPeriode();
-  const rijen = verzamel(p).filter((r) => r.gem != null || r.notitie.trim() || r.med.length || r.alc != null || r.wk != null);
+  const rijen = verzamel(p).filter((r) => r.gem != null || r.notitie.trim() || r.med.length || r.alc != null || r.wk != null || r.sl != null);
   const metNotities = document.getElementById('ai-notities').checked;
   const medAan = document.getElementById('ai-medicatie').checked;
   const metMed = medAan && rijen.some((r) => r.med.length);
   const metAlc = medAan && rijen.some((r) => r.alc != null);
   const metWerk = rijen.some((r) => r.wk != null);
+  const metSlaap = rijen.some((r) => r.sl != null);
   const schema = medAan ? schemaLijst().filter((w) => w.datum <= p.tot) : [];
   const metKennis = document.getElementById('ai-kennis').checked;
   const focus = document.getElementById('ai-focus').value.trim();
@@ -895,6 +900,7 @@ function maakPrompt() {
     kopregels.push('', 'De app stelde op basis van eenvoudige regels al deze vragen voor. Verbeter, schrap of vul ze aan waar nodig:');
     appVragen.forEach((v) => kopregels.push(`- ${v.vraag}`));
   }
+  if (metSlaap) kopregels.push('Elke ochtend geef ik mijn slaap van de afgelopen nacht een score van 0 (heel slecht) tot 10 (uitstekend). De slaapscore bij een datum gaat over de nacht vóór die dag. Kijk naar het verband tussen slaap en energie (vooral de voormiddag), en tussen medicatie, alcohol en werk op een dag en de slaap de nacht erna.');
   if (metWerk) kopregels.push('Ik noteer ook hoeveel uur ik per dag gewerkt heb (per half uur; 0 = vrije dag, leeg = niet ingevuld). Kijk ook naar het verband tussen werkuren en energie, op dezelfde dag, de dag erna en over een week.');
   if (metAlc) kopregels.push('Ik noteer ook het aantal eenheden alcohol (standaardglazen) per dag; een lege waarde betekent niet ingevuld, 0 betekent geen alcohol.');
   if (schema.length) {
@@ -921,12 +927,13 @@ function maakPrompt() {
     }
   }
   if (focus) kopregels.push('', 'Mijn specifieke vraag of focus: ' + focus);
-  kopregels.push('', 'Gegevens (datum; weekdag; VM; NM; AV' + (metMed ? '; medicatie indien nodig' : '') + (metAlc ? '; alcohol (eenheden)' : '') + (metWerk ? '; werkuren' : '') + (metNotities ? '; notitie' : '') + '). Een lege waarde betekent niet ingevuld:');
+  kopregels.push('', 'Gegevens (datum; weekdag; VM; NM; AV' + (metMed ? '; medicatie indien nodig' : '') + (metAlc ? '; alcohol (eenheden)' : '') + (metSlaap ? '; slaap (0-10, nacht ervoor)' : '') + (metWerk ? '; werkuren' : '') + (metNotities ? '; notitie' : '') + '). Een lege waarde betekent niet ingevuld:');
 
   const regels = rijen.map((r) => {
     const delen = [r.datum, WEEKDAGEN[weekdagIdx(r.datum)], r.vm ?? '', r.nm ?? '', r.av ?? ''];
     if (metMed) delen.push(r.med.map((m) => medTekst(m) + (m.reden ? ` (reden: ${m.reden}${m.toelichting ? ', ' + m.toelichting : ''})` : m.toelichting ? ` (${m.toelichting})` : '')).join(', '));
     if (metAlc) delen.push(r.alc ?? '');
+    if (metSlaap) delen.push(r.sl ?? '');
     if (metWerk) delen.push(r.wk ?? '');
     if (metNotities) delen.push(r.notitie.replace(/\s*\n\s*/g, ' / ').trim());
     return delen.join('; ');
@@ -1013,6 +1020,7 @@ function voegDagSamen(bestaand, nieuw) {
   uit.medicatie = med;
   if (nieuw.alcohol != null) uit.alcohol = nieuw.alcohol;
   if (nieuw.werk != null) uit.werk = nieuw.werk;
+  if (nieuw.slaap != null) uit.slaap = nieuw.slaap;
   if (!nieuw.demo) delete uit.demo;
   return uit;
 }
@@ -1106,7 +1114,7 @@ document.getElementById('demo').addEventListener('click', () => {
     ].filter(Boolean).join(' ');
     const medicatie = basis < 12 && Math.random() < 0.5 ? [{ middelId: null, naam: 'Voorbeeldmiddel', eenheid: 'mg', hoeveelheid: Math.random() < 0.5 ? 500 : 1000, reden: slaap ? 'Slaapproblemen' : 'Hoofdpijn', toelichting: '' }] : [];
     const alcohol = Math.random() < 0.7 ? (wd >= 4 && Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 4) : 0) : null;
-    data.dagen[s] = { vm: r(basis + 1), nm: r(basis - 2), av: r(basis - 3 + (sport ? 2 : 0)), notitie, medicatie, alcohol, werk: wd >= 5 ? 0 : [0, 4, 6, 7.5, 8, 8, 9.5][Math.floor(Math.random() * 7)], demo: true, gewijzigd: new Date().toISOString() };
+    data.dagen[s] = { vm: r(basis + 1), nm: r(basis - 2), av: r(basis - 3 + (sport ? 2 : 0)), notitie, medicatie, alcohol, slaap: Math.max(0, Math.min(10, Math.round((slaap ? 3 : 7) + (Math.random() * 3 - 1.5)))), werk: wd >= 5 ? 0 : [0, 4, 6, 7.5, 8, 8, 9.5][Math.floor(Math.random() * 7)], demo: true, gewijzigd: new Date().toISOString() };
     n++;
   }
   bewaar(); tekenMeer();
@@ -1164,6 +1172,63 @@ function tekenAlcStats(rijen, ingevuld, el = document.getElementById('alcstats')
     </div>`;
 }
 
+
+
+/* ------------------------------------------------------------------ */
+/* SLAAP (score 0–10, 's ochtends voor de afgelopen nacht)            */
+/* ------------------------------------------------------------------ */
+function tekenSlaap() {
+  const v = dag(gekozenDatum).slaap;
+  const w = document.getElementById('slaapwaarde');
+  w.className = 'waarde' + (v == null ? ' leeg' : '');
+  w.textContent = v == null ? 'niet ingevuld' : `${v}/10`;
+  document.getElementById('slaapwis').hidden = v == null || !!leesmodus;
+  document.querySelectorAll('[data-slaap]').forEach((b) => { b.classList.toggle('aan', v != null && Number(b.dataset.slaap) === v); b.disabled = !!leesmodus; });
+}
+document.querySelectorAll('[data-slaap]').forEach((b) => b.addEventListener('click', () => { zetDag(gekozenDatum, { slaap: Number(b.dataset.slaap) }); tekenSlaap(); }));
+document.getElementById('slaapwis').addEventListener('click', () => { zetDag(gekozenDatum, { slaap: null }); tekenSlaap(); });
+
+function pearson(xs, ys) {
+  const n = xs.length; if (n < 3) return null;
+  const mx = gem(xs), my = gem(ys);
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+  return sxx && syy ? sxy / Math.sqrt(sxx * syy) : null;
+}
+function tekenSlaapStats(rijen, ingevuld, el = document.getElementById('slaapstats')) {
+  const met = rijen.filter((r) => r.sl != null);
+  if (!met.length) { el.innerHTML = ''; return; }
+  const paren = ingevuld.filter((r) => r.sl != null);
+  const r = pearson(paren.map((x) => x.sl), paren.map((x) => x.gem));
+  const rVm = pearson(paren.filter((x) => x.vm != null).map((x) => x.sl), paren.filter((x) => x.vm != null).map((x) => x.vm));
+  const sterkte = (c) => (c == null ? '–' : `${fmt(c, 2)} (${Math.abs(c) < 0.1 ? 'geen' : Math.abs(c) < 0.3 ? 'zwak' : Math.abs(c) < 0.5 ? 'matig' : 'sterk'} ${c >= 0 ? 'positief' : 'negatief'} verband)`);
+  const G = [['Slecht (0–3)', (a) => a <= 3], ['Matig (4–6)', (a) => a >= 4 && a <= 6], ['Goed (7–10)', (a) => a >= 7]];
+  const perDatum = Object.fromEntries(rijen.map((x) => [x.datum, x]));
+  // wat gebeurt de dag ervoor met de slaap de nacht erna?
+  const naAlc = met.filter((x) => { const v = perDatum[plusDagen(x.datum, -1)]; return v && v.alc != null && v.alc > 0; });
+  const naGeenAlc = met.filter((x) => { const v = perDatum[plusDagen(x.datum, -1)]; return v && v.alc === 0; });
+  const naMed = met.filter((x) => { const v = perDatum[plusDagen(x.datum, -1)]; return v && v.med.length; });
+  const naGeenMed = met.filter((x) => { const v = perDatum[plusDagen(x.datum, -1)]; return v && !v.med.length; });
+  const naLang = met.filter((x) => { const v = perDatum[plusDagen(x.datum, -1)]; return v && v.wk != null && v.wk >= 8; });
+  const naVrij = met.filter((x) => { const v = perDatum[plusDagen(x.datum, -1)]; return v && v.wk === 0; });
+  const rij = (l, a) => `<tr><td>${l}</td><td>${a.length}</td><td><b>${a.length ? fmt(gem(a.map((x) => x.sl))) : '–'}</b></td></tr>`;
+  el.innerHTML = `
+    <div class="kaart">
+      <h2>Slaap</h2>
+      <div class="tegels">
+        <div class="tegel"><div class="lbl">Gem. slaapscore</div><div class="getal">${fmt(gem(met.map((x) => x.sl)))}<span class="klein" style="margin:0;font-weight:400">/ 10</span></div></div>
+        <div class="tegel"><div class="lbl">Nachten ingevuld</div><div class="getal">${met.length}</div></div>
+      </div>
+      <p class="klein">Verband tussen slaapscore en daggemiddelde: <b>${sterkte(r)}</b>${rVm != null ? `; met de voormiddag: <b>${sterkte(rVm)}</b>` : ''}. Een verband zegt niets over oorzaak en gevolg.</p>
+      <h3 class="subkop">Energie na een nacht met slaapscore…</h3>
+      <table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
+        <tbody>${G.map(([l, f]) => vergelijkRij(l, paren.filter((x) => f(x.sl)))).join('')}</tbody></table>
+      ${naAlc.length + naMed.length + naLang.length ? `
+      <h3 class="subkop">Slaap na een dag met…</h3>
+      <table><thead><tr><th>Vorige dag</th><th>nachten</th><th>gem. slaap</th></tr></thead>
+        <tbody>${naAlc.length ? rij('alcohol', naAlc) + rij('geen alcohol', naGeenAlc) : ''}${naMed.length ? rij('medicatie indien nodig', naMed) + rij('geen medicatie indien nodig', naGeenMed) : ''}${naLang.length ? rij('8 u of meer werk', naLang) + rij('vrije dag', naVrij) : ''}</tbody></table>` : ''}
+    </div>`;
+}
 
 /* ------------------------------------------------------------------ */
 /* WERKUREN                                                           */
@@ -1651,6 +1716,22 @@ function artsVragen(rijen) {
     }
   }
 
+  // 5c. Slaap en energie
+  const slaapDagen = ingevuld.filter((r) => r.sl != null);
+  if (slaapDagen.length >= 14) {
+    const slecht = slaapDagen.filter((r) => r.sl <= 4), goed = slaapDagen.filter((r) => r.sl >= 7);
+    const gS = gem(slaapDagen.map((r) => r.sl));
+    if (slecht.length >= 3 && goed.length >= 3 && gem(goed.map((r) => r.gem)) - gem(slecht.map((r) => r.gem)) >= 1.5) {
+      vragen.push({
+        prio: 3,
+        vraag: `Na een slechte nacht (slaapscore 4 of lager, ${slecht.length} dagen) is mijn energie gemiddeld ${fmt(gem(slecht.map((r) => r.gem)))}, na een goede nacht (7 of hoger, ${goed.length} dagen) ${fmt(gem(goed.map((r) => r.gem)))}. Mijn gemiddelde slaapscore is ${fmt(gS)}/10. Hoe kunnen we mijn slaap verbeteren, en kan mijn medicatie daarbij een rol spelen?`,
+        waarom: 'Je eigen gegevens tonen een duidelijk verband tussen slaap en energie.',
+      });
+    } else if (gS < 5) {
+      vragen.push({ prio: 4, vraag: `Mijn gemiddelde slaapscore over deze periode is ${fmt(gS)} op 10. Wat kunnen we aan mijn slaap doen?`, waarom: 'Een structureel lage slaapscore verdient aandacht, los van het verband met energie.' });
+    }
+  }
+
   // 6. Algemeen laag niveau
   if (ingevuld.length >= 14) {
     const g = gem(ingevuld.map((r) => r.gem));
@@ -1694,6 +1775,7 @@ const RAPPORT_ONDERDELEN = [
   ['vragen', 'Vragen voor mijn arts'],
   ['schema', 'Vaste medicatie en dosiswijzigingen'],
   ['alcohol', 'Alcohol'],
+  ['slaap', 'Slaap'],
   ['werk', 'Werkuren'],
   ['dagen', 'Dag-per-dag overzicht'],
   ['notities', 'Notities in het dagoverzicht'],
@@ -1702,7 +1784,7 @@ let rapportOpen = false;
 function rapportOpties() {
   const inst = instellingen();
   if (!inst.rapport) inst.rapport = { samenvatting: true, grafieken: true, medicatie: true, dagen: true, notities: false };
-  ['schema', 'alcohol', 'vragen', 'werk'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
+  ['schema', 'alcohol', 'vragen', 'werk', 'slaap'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
   return inst.rapport;
 }
 
@@ -1772,15 +1854,16 @@ function bouwRapport() {
     ${o.schema ? '<div id="r-schema"></div>' : ''}
     ${o.medicatie ? '<div id="r-med"></div>' : ''}
     ${o.alcohol ? '<div id="r-alc"></div>' : ''}
+    ${o.slaap ? '<div id="r-slaap"></div>' : ''}
     ${o.werk ? '<div id="r-werk"></div>' : ''}
     ${o.dagen ? `
     <section class="rsectie-los">
       <h2>Dag per dag</h2>
       <table class="rtabel rdagen">
-        <thead><tr><th>Datum</th><th>VM</th><th>NM</th><th>AV</th><th>Gem.</th><th>Werk</th><th>Alc.</th><th>Medicatie</th>${o.notities ? '<th>Notitie</th>' : ''}</tr></thead>
-        <tbody>${rijen.filter((x) => x.gem != null || x.med.length || x.alc != null || x.wk != null || (o.notities && x.notitie.trim())).map((x) => `
+        <thead><tr><th>Datum</th><th>VM</th><th>NM</th><th>AV</th><th>Gem.</th><th>Slaap</th><th>Werk</th><th>Alc.</th><th>Medicatie</th>${o.notities ? '<th>Notitie</th>' : ''}</tr></thead>
+        <tbody>${rijen.filter((x) => x.gem != null || x.med.length || x.alc != null || x.wk != null || x.sl != null || (o.notities && x.notitie.trim())).map((x) => `
           <tr><td class="rdatum">${WEEKDAGEN[weekdagIdx(x.datum)]} ${Number(x.datum.slice(8))}/${Number(x.datum.slice(5, 7))}/${x.datum.slice(2, 4)}</td>
-          ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td><td>${x.wk != null ? (x.wk === 0 ? 'vrij' : fmtGetal(x.wk) + ' u') : ''}</td><td>${x.alc != null ? fmtGetal(x.alc) : ''}</td>
+          ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td><td>${x.sl != null ? x.sl : ''}</td><td>${x.wk != null ? (x.wk === 0 ? 'vrij' : fmtGetal(x.wk) + ' u') : ''}</td><td>${x.alc != null ? fmtGetal(x.alc) : ''}</td>
           <td class="rtekst">${x.med.map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` <span class="rgrijs">(${escapeHtml(m.reden)})</span>` : '')).join('<br>')}</td>
           ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
       </table>
@@ -1797,9 +1880,10 @@ function bouwRapport() {
   if (o.vragen) tekenArtsVragen(rijen, document.getElementById('r-vragen'), true);
   if (o.alcohol) tekenAlcStats(rijen, ingevuld, document.getElementById('r-alc'));
   if (o.werk) tekenWerkStats(rijen, ingevuld, document.getElementById('r-werk'));
+  if (o.slaap) tekenSlaapStats(rijen, ingevuld, document.getElementById('r-slaap'));
   // geen farmacologische uitleg of bronvermeldingen in het rapport
   r.querySelectorAll('.kennisnoot').forEach((e) => e.remove());
-  r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-werk .kaart, #r-vragen .kaart').forEach((k) => { k.className = 'rsectie'; });
+  r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-werk .kaart, #r-slaap .kaart, #r-vragen .kaart').forEach((k) => { k.className = 'rsectie'; });
 }
 
 /* De PDF wordt in de app zelf gemaakt (html2canvas + jsPDF), omdat een app op het
@@ -1926,12 +2010,14 @@ const DEEL_ONDERDELEN = [
   ['schema', 'Vaste medicatie en dosiswijzigingen'],
   ['alcohol', 'Alcohol'],
   ['werk', 'Werkuren'],
+  ['slaap', 'Slaap'],
 ];
 
 function deelOpties() {
   const inst = eigenData.instellingen || (eigenData.instellingen = { middelen: [], redenen: [] });
   if (!inst.delen) inst.delen = { notities: false, medicatie: true, schema: true, alcohol: true, werk: true, van: '' };
   if (inst.delen.werk == null) inst.delen.werk = true;
+  if (inst.delen.slaap == null) inst.delen.slaap = true;
   return inst.delen;
 }
 
@@ -1986,6 +2072,7 @@ function maakDeelPak() {
     if (o.medicatie && (e.medicatie || []).length) uit.medicatie = e.medicatie.map((m) => ({ naam: m.naam, eenheid: m.eenheid, hoeveelheid: m.hoeveelheid, reden: m.reden, toelichting: m.toelichting }));
     if (o.alcohol && e.alcohol != null) uit.alcohol = e.alcohol;
     if (o.werk && e.werk != null) uit.werk = e.werk;
+    if (o.slaap && e.slaap != null) uit.slaap = e.slaap;
     if (Object.keys(uit).length) dagen[d] = uit;
   });
   const inhoud = ['scores', ...DEEL_ONDERDELEN.filter(([k]) => o[k]).map(([k]) => k)];
@@ -2039,18 +2126,19 @@ function pakNaarCompact(pak) {
   const dagen = dagenTussen(pak.van, pak.tot);
   const D = pak.data.dagen;
   const letter = (v) => (v == null ? '_' : String.fromCharCode(97 + v));
-  const medLijst = [], md = [], al = [], no = [], wk = [];
+  const medLijst = [], md = [], al = [], no = [], wk = [], sl = [];
   dagen.forEach((d, i) => {
     const e = D[d]; if (!e) return;
     if (e.medicatie && e.medicatie.length) md.push([i, ...e.medicatie.map((m) => { const k = JSON.stringify([m.naam, m.eenheid, m.hoeveelheid, m.reden || '', m.toelichting || '']); let j = medLijst.indexOf(k); if (j < 0) { medLijst.push(k); j = medLijst.length - 1; } return j; })]);
     if (e.alcohol != null) al.push([i, e.alcohol]);
     if (e.werk != null) wk.push([i, e.werk]);
+    if (e.slaap != null) sl.push([i, e.slaap]);
     if (e.notitie) no.push([i, e.notitie]);
   });
   return {
     n: pak.naam, g: pak.gemaakt, v: pak.van, t: pak.tot, i: pak.inhoud,
     sc: dagen.map((d) => { const e = D[d] || {}; return letter(e.vm) + letter(e.nm) + letter(e.av); }).join(''),
-    m: medLijst.map((k) => JSON.parse(k)), md, al, no, wk,
+    m: medLijst.map((k) => JSON.parse(k)), md, al, no, wk, sl,
     s: (pak.data.instellingen.schema || []).map((w) => [w.datum, w.middel, w.dosis, w.eenheid, w.opmerking || '']),
   };
 }
@@ -2068,6 +2156,7 @@ function compactNaarPak(c) {
   (c.md || []).forEach(([i, ...idx]) => zet(i, 'medicatie', idx.map((j) => { const [naam, eenheid, hoeveelheid, reden, toelichting] = c.m[j]; return { naam, eenheid, hoeveelheid, reden: reden || null, toelichting }; })));
   (c.al || []).forEach(([i, v]) => zet(i, 'alcohol', v));
   (c.wk || []).forEach(([i, v]) => zet(i, 'werk', v));
+  (c.sl || []).forEach(([i, v]) => zet(i, 'slaap', v));
   (c.no || []).forEach(([i, t]) => zet(i, 'notitie', t));
   return {
     soort: 'deel', versie: 2, gemaakt: c.g, naam: c.n, van: c.v, tot: c.t, inhoud: c.i,
@@ -2122,7 +2211,7 @@ async function maakDeelLink() {
       return true;
     } catch { return false; }
   };
-  const inhoud = pak.inhoud.map((k) => ({ scores: 'energiescores', notities: 'notities', medicatie: 'medicatie indien nodig', schema: 'dosiswijzigingen', alcohol: 'alcohol', werk: 'werkuren' })[k]).join(', ');
+  const inhoud = pak.inhoud.map((k) => ({ scores: 'energiescores', notities: 'notities', medicatie: 'medicatie indien nodig', schema: 'dosiswijzigingen', alcohol: 'alcohol', werk: 'werkuren', slaap: 'slaap' })[k]).join(', ');
   const tekst = `Beste,\n\nVia onderstaande link kan je het energiedagboek van ${naam} bekijken: gegevens van ${pak.van} tot ${pak.tot} (${inhoud}).\n\n[plak hier de link]\n\nDe gegevens zitten ${code ? 'versleuteld ' : ''}in de link zelf en openen in je browser in een leesmodus. Je kunt er zelf statistieken, grafieken en PDF-rapporten mee maken. Er wordt niets op een server opgeslagen.\n\n${code ? 'Je hebt ook een code nodig. Die krijg je apart van mij.\n\n' : ''}Met vriendelijke groeten,\n${pak.naam || ''}`;
   const lang = link.length > 8000;
   res.innerHTML = `
@@ -2178,7 +2267,7 @@ function bewaarGedeeld(pak, openen) {
 function tekenGedeeldKaart() {
   const el = document.getElementById('gedeeldkaart');
   const lijst = gedeeldLijst().sort((a, b) => (a.gemaakt < b.gemaakt ? 1 : -1));
-  const inhoudTekst = (x) => x.inhoud.map((k) => ({ scores: 'scores', notities: 'notities', medicatie: 'medicatie', schema: 'dosiswijzigingen', alcohol: 'alcohol', werk: 'werkuren' })[k] || k).join(', ');
+  const inhoudTekst = (x) => x.inhoud.map((k) => ({ scores: 'scores', notities: 'notities', medicatie: 'medicatie', schema: 'dosiswijzigingen', alcohol: 'alcohol', werk: 'werkuren', slaap: 'slaap' })[k] || k).join(', ');
   el.innerHTML = `
     <h2>Gedeeld dagboek bekijken</h2>
     <p class="klein" style="margin-top:0">Voor behandelaars: open een deelbestand dat je van een patiënt kreeg. Het opent in een leesmodus en blijft hier bewaard, zodat je het later opnieuw kunt bekijken. ${lijst.length ? '' : 'Er zijn nog geen gedeelde dagboeken op dit toestel.'}</p>
