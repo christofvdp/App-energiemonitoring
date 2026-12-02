@@ -264,3 +264,24 @@ td { white-space: nowrap; } td:first-child { white-space: normal; }
 #rapport .tegel .getal { font-size: 14pt; }
 #rapport .rvoet { margin-top: 16pt; font-size: 8pt; color: var(--zacht); border-top: 1px solid var(--lijn); padding-top: 4pt; }
 #rapport .rdagen th:nth-child(n+6) { text-align: left; }
+
+/* ---------- alcohol, schema, kennis ---------- */
+.alcrij { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.alcrij .rondje { width: 44px; padding: 0; border-radius: 50%; font-size: 20px; }
+.alcrij .wis { margin-left: auto; }
+.dagdeel .kop, #alcoholkaart .kop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.schemaform { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.schemaform .vol { grid-column: 1 / -1; }
+.schemaform input { width: 100%; min-width: 0; font: inherit; font-size: 16px; color: var(--tekst); background: var(--bg); border: 1px solid var(--lijn); border-radius: 12px; padding: 10px 12px; }
+.schemaform label { font-size: 13px; color: var(--zacht); display: block; }
+.verschil { font-size: 13px; color: var(--zacht); }
+.kennis details { border-top: 1px solid var(--lijn); padding: 8px 0; margin: 0; }
+.kennis summary { font-weight: 600; color: var(--tekst); font-size: 15px; }
+.kennis ul { padding-left: 18px; margin: 8px 0 0; }
+.kennis li { font-size: 14px; margin-bottom: 8px; }
+.kennis .afl { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--rooster); color: var(--zacht); margin-right: 4px; }
+.kennis .ref { font-size: 12px; color: var(--zacht); }
+.bronlijst { font-size: 12px; color: var(--zacht); padding-left: 18px; }
+.bronlijst li { margin-bottom: 6px; }
+.bronlijst a { color: var(--accent); word-break: break-all; }
+td.cel { text-align: center; font-weight: 600; border: 1px solid var(--kaart); }

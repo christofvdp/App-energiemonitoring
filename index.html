@@ -49,6 +49,19 @@
         <div id="medformulier"></div>
       </div>
 
+      <div class="kaart" id="alcoholkaart">
+        <div class="kop">
+          <div><h2 style="margin:0">Alcohol</h2><span class="klein">eenheden (standaardglazen)</span></div>
+          <span class="waarde leeg" id="alcwaarde">niet ingevuld</span>
+        </div>
+        <div class="alcrij">
+          <button type="button" id="alcgeen">Geen</button>
+          <button type="button" class="rondje" id="alcmin" aria-label="Eén eenheid minder">−</button>
+          <button type="button" class="rondje" id="alcplus" aria-label="Eén eenheid meer">+</button>
+          <button type="button" class="wis" id="alcwis" hidden>Wissen</button>
+        </div>
+      </div>
+
       <div class="kaart">
         <h2>Laatste 14 dagen</h2>
         <div id="minioverzicht" class="mini"></div>
@@ -69,7 +82,8 @@
         <h2>Analyse met Claude</h2>
         <p class="klein">De app maakt een tekst met je gegevens en een analysevraag. Kopieer die en plak hem in de Claude-app. Je gegevens verlaten je iPhone pas als jij ze zelf plakt.</p>
         <label class="vink"><input type="checkbox" id="ai-notities" checked> Notities meesturen</label>
-        <label class="vink"><input type="checkbox" id="ai-medicatie" checked> Medicatie meesturen</label>
+        <label class="vink"><input type="checkbox" id="ai-medicatie" checked> Medicatie, dosiswijzigingen en alcohol meesturen</label>
+        <label class="vink"><input type="checkbox" id="ai-kennis" checked> Farmacologische achtergrondkennis (met bronnen) meesturen</label>
         <label class="veld">Eigen vraag of focus (optioneel)
           <textarea id="ai-focus" rows="3" placeholder="Bv. Heeft sporten invloed op mijn avondenergie?"></textarea>
         </label>
@@ -98,7 +112,11 @@
         <p class="klein" id="laatstebackup"></p>
       </div>
 
+      <div class="kaart" id="schemakaart"></div>
+
       <div class="kaart" id="medinstellingen"></div>
+
+      <div class="kaart" id="kenniskaart"></div>
 
       <div class="kaart">
         <h2>Kleurenschaal</h2>
@@ -135,6 +153,7 @@
 
   <div id="tooltip" role="status" hidden></div>
 
+  <script src="kennis.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

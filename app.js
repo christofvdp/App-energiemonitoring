@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.3.1';
+const VERSIE = '0.4.0';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -68,7 +68,7 @@ function bewaar() {
 function dag(s) { return data.dagen[s] || { vm: null, nm: null, av: null, notitie: '' }; }
 function zetDag(s, veranderingen) {
   const huidig = { ...dag(s), ...veranderingen, gewijzigd: new Date().toISOString() };
-  const leeg = DELEN.every((d) => huidig[d.key] == null) && !(huidig.notitie || '').trim() && !(huidig.medicatie || []).length;
+  const leeg = DELEN.every((d) => huidig[d.key] == null) && !(huidig.notitie || '').trim() && !(huidig.medicatie || []).length && huidig.alcohol == null;
   if (leeg) delete data.dagen[s]; else data.dagen[s] = huidig;
   return bewaar();
 }
@@ -198,6 +198,7 @@ function tekenDag() {
   elOpgeslagen.textContent = '';
   medFormOpen = false;
   tekenMed();
+  tekenAlcohol();
   tekenMini();
   zetTitel();
 }
@@ -420,7 +421,7 @@ function verzamel(p) {
   const dagen = dagenTussen(p.van, p.tot);
   const rijen = dagen.map((s) => {
     const e = data.dagen[s] || {};
-    return { datum: s, med: e.medicatie || [], vm: e.vm ?? null, nm: e.nm ?? null, av: e.av ?? null, notitie: e.notitie || '', gem: e.vm != null || e.nm != null || e.av != null ? dagGemiddelde(e) : null };
+    return { datum: s, med: e.medicatie || [], alc: e.alcohol ?? null, vm: e.vm ?? null, nm: e.nm ?? null, av: e.av ?? null, notitie: e.notitie || '', gem: e.vm != null || e.nm != null || e.av != null ? dagGemiddelde(e) : null };
   });
   return rijen;
 }
@@ -468,7 +469,7 @@ function tekenStats() {
         ${[['gem', 'Daggemiddelde'], ...DELEN.map((d) => [d.key, d.label])].map(([k, l]) => `<button type="button" data-r="${k}" class="${reeksKeuze === k ? 'aan' : ''}">${l}</button>`).join('')}
       </div>
       <div class="grafiek" id="g-verloop"></div>
-      <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}${rijen.some((r) => r.med.length) ? '<span>◆ medicatie genomen</span>' : ''}</div>
+      <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}${rijen.some((r) => r.med.length) ? '<span>◆ medicatie genomen</span>' : ''}${schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? '<span style="color:var(--accent)">▼ dosiswijziging</span>' : ''}</div>
       <p class="klein">Bolletjes hebben de kleur van hun blok. Tik op de grafiek voor details.</p>
     </div>
 
@@ -501,7 +502,9 @@ function tekenStats() {
       <p class="klein">sd = standaardafwijking: hoe sterk je scores schommelen.</p>
     </div>
 
+    <div id="schemastats"></div>
     <div id="medstats"></div>
+    <div id="alcstats"></div>
 
     <div class="kaart">
       <h2>Woorden in je notities</h2>
@@ -519,7 +522,9 @@ function tekenStats() {
   grafiekKalender(document.getElementById('g-kalender'), rijen);
   grafiekVerdeling(document.getElementById('g-verdeling'), perDeel);
   grafiekWeekdag(document.getElementById('g-weekdag'), ingevuld);
+  tekenSchemaStats(rijen);
   tekenMedStats(rijen, ingevuld);
+  tekenAlcStats(rijen, ingevuld);
   tekenRapportKaart();
   tekenWoorden(ingevuld);
   const zoek = document.getElementById('zoekwoord');
@@ -653,7 +658,9 @@ function tipDag(r) {
   const t = `<b>${ontleed(r.datum).toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' })}</b><br>` +
     DELEN.map((d) => `${sw(r[d.key])}${d.kort}: ${r[d.key] ?? '–'}`).join('<br>') +
     (r.gem != null ? `<br>Gemiddeld: ${fmt(r.gem)}` : '') +
-    (r.med.length ? `<br>◆ ${r.med.map((m) => escapeHtml(medTekst(m))).join(', ')}` : '');
+    (r.med.length ? `<br>◆ ${r.med.map((m) => escapeHtml(medTekst(m))).join(', ')}` : '') +
+    (r.alc != null ? `<br>Alcohol: ${fmtGetal(r.alc)} eenh.` : '') +
+    vasteDosissen(r.datum).map((x) => `<br>${escapeHtml(x.middel)} ${fmtGetal(x.dosis)} ${escapeHtml(x.eenheid)}/dag`).join('');
   const n = r.notitie.trim();
   return t + (n ? `<br><i>${escapeHtml(n.length > 90 ? n.slice(0, 90) + '…' : n)}</i>` : '');
 }
@@ -700,6 +707,15 @@ function grafiekVerloop(houder, rijen, sleutel) {
     });
     if (d2) el('path', { d: d2, class: 'gemlijn' }, s);
   }
+
+  // verticale stippellijnen bij dosiswijzigingen van vaste medicatie
+  const idx = Object.fromEntries(rijen.map((r, i) => [r.datum, i]));
+  schemaLijst().forEach((w) => {
+    if (idx[w.datum] == null) return;
+    const xx = x(idx[w.datum]);
+    el('line', { x1: xx, x2: xx, y1: T, y2: y(0), stroke: 'var(--accent)', 'stroke-width': 1.5, 'stroke-dasharray': '2 3' }, s);
+    el('path', { d: `M${xx - 4} ${T}L${xx + 4} ${T}L${xx} ${T + 6}Z`, fill: 'var(--accent)' }, s);
+  });
 
   // ruitjes onder de x-as op dagen met medicatie
   rijen.forEach((r, i) => { if (r.med.length) { const cx = x(i), cy = y(0) + 6; el('path', { d: `M${cx} ${cy - 3.5}L${cx + 3.5} ${cy}L${cx} ${cy + 3.5}L${cx - 3.5} ${cy}Z`, fill: 'var(--tekst)' }, s); } });
@@ -832,9 +848,13 @@ function grafiekWeekdag(houder, ingevuld) {
 /* ------------------------------------------------------------------ */
 function maakPrompt() {
   const p = berekenPeriode();
-  const rijen = verzamel(p).filter((r) => r.gem != null || r.notitie.trim() || r.med.length);
+  const rijen = verzamel(p).filter((r) => r.gem != null || r.notitie.trim() || r.med.length || r.alc != null);
   const metNotities = document.getElementById('ai-notities').checked;
-  const metMed = document.getElementById('ai-medicatie').checked && rijen.some((r) => r.med.length);
+  const medAan = document.getElementById('ai-medicatie').checked;
+  const metMed = medAan && rijen.some((r) => r.med.length);
+  const metAlc = medAan && rijen.some((r) => r.alc != null);
+  const schema = medAan ? schemaLijst().filter((w) => w.datum <= p.tot) : [];
+  const metKennis = document.getElementById('ai-kennis').checked;
   const focus = document.getElementById('ai-focus').value.trim();
 
   const kopregels = [
@@ -852,12 +872,37 @@ function maakPrompt() {
     '4. Stel concrete dingen voor die ik de komende weken kan noteren of uitproberen om die hypotheses te toetsen.',
     'Wees eerlijk als de gegevens te beperkt zijn om iets te besluiten. Geef geen medische diagnose.',
   ];
+  if (metAlc) kopregels.push('Ik noteer ook het aantal eenheden alcohol (standaardglazen) per dag; een lege waarde betekent niet ingevuld, 0 betekent geen alcohol.');
+  if (schema.length) {
+    kopregels.push('', 'Mijn vaste medicatie en dosiswijzigingen (datum: middel, dagdosis):');
+    schemaLijst().filter((w) => w.datum <= p.tot).forEach((w) => {
+      const v = vorigeDosis(w);
+      kopregels.push(`- ${w.datum}: ${w.middel} ${fmtGetal(w.dosis)} ${w.eenheid}/dag${v != null ? ` (was ${fmtGetal(v)} ${w.eenheid}${v ? `, ${pctTekst(v, w.dosis)}` : ''})` : ' (start)'}${w.opmerking ? ' – ' + w.opmerking : ''}`);
+    });
+    kopregels.push('Bekijk vooral hoe mijn energie verloopt in de dagen en weken na elke dosiswijziging, in vergelijking met de week ervoor.');
+  }
+  if (metKennis) {
+    const namen = [...schema.map((w) => w.middel), ...rijen.flatMap((r) => r.med.map((m) => m.naam))];
+    const fiches = relevanteKennis(namen, metAlc);
+    if (fiches.length) {
+      const gebruikt = new Set();
+      kopregels.push('', 'Farmacologische achtergrondkennis uit wetenschappelijke literatuur (gebruik dit om het tijdsverloop en mogelijke bijwerkingen of ontwenningsklachten te interpreteren; punten gemarkeerd als [afleiding] zijn redeneringen op basis van de bronnen, geen letterlijke bevindingen):');
+      fiches.forEach((f) => {
+        kopregels.push(`* ${f.naam}`);
+        f.punten.forEach((pt) => { pt.bronnen.forEach((b) => gebruikt.add(b)); kopregels.push(`  - ${pt.soort === 'afleiding' ? '[afleiding] ' : ''}${pt.tekst} [${pt.bronnen.join(', ')}]`); });
+      });
+      kopregels.push('Bronnen:');
+      [...gebruikt].forEach((b) => kopregels.push(`  [${b}] ${KENNIS.bronnen[b].apa} https://doi.org/${KENNIS.bronnen[b].doi}`));
+      kopregels.push('Vermeld bij je interpretatie welke van deze kennispunten je gebruikt. Ga niet verder dan wat deze bronnen zeggen zonder dat duidelijk te zeggen, geef geen doseer- of afbouwadvies, en raad aan om bevindingen met mijn arts te bespreken.');
+    }
+  }
   if (focus) kopregels.push('', 'Mijn specifieke vraag of focus: ' + focus);
-  kopregels.push('', 'Gegevens (datum; weekdag; VM; NM; AV' + (metMed ? '; medicatie' : '') + (metNotities ? '; notitie' : '') + '). Een lege waarde betekent niet ingevuld:');
+  kopregels.push('', 'Gegevens (datum; weekdag; VM; NM; AV' + (metMed ? '; medicatie indien nodig' : '') + (metAlc ? '; alcohol (eenheden)' : '') + (metNotities ? '; notitie' : '') + '). Een lege waarde betekent niet ingevuld:');
 
   const regels = rijen.map((r) => {
     const delen = [r.datum, WEEKDAGEN[weekdagIdx(r.datum)], r.vm ?? '', r.nm ?? '', r.av ?? ''];
     if (metMed) delen.push(r.med.map((m) => medTekst(m) + (m.reden ? ` (reden: ${m.reden}${m.toelichting ? ', ' + m.toelichting : ''})` : m.toelichting ? ` (${m.toelichting})` : '')).join(', '));
+    if (metAlc) delen.push(r.alc ?? '');
     if (metNotities) delen.push(r.notitie.replace(/\s*\n\s*/g, ' / ').trim());
     return delen.join('; ');
   });
@@ -873,6 +918,7 @@ function tekenAI() {
 }
 document.getElementById('ai-notities').addEventListener('change', tekenAI);
 document.getElementById('ai-medicatie').addEventListener('change', tekenAI);
+document.getElementById('ai-kennis').addEventListener('change', tekenAI);
 document.getElementById('ai-focus').addEventListener('input', () => { document.getElementById('ai-voorbeeld').textContent = maakPrompt().tekst; });
 document.getElementById('ai-kopieer').addEventListener('click', async () => {
   const { tekst } = maakPrompt();
@@ -893,6 +939,8 @@ document.getElementById('ai-kopieer').addEventListener('click', async () => {
 /* MEER-scherm: backup, legende, demo, wissen                         */
 /* ------------------------------------------------------------------ */
 function tekenMeer() {
+  tekenSchema();
+  tekenKennis();
   tekenMedInstellingen();
   document.getElementById('legende').innerHTML = BLOKKEN.map((b) =>
     `<div><b style="background:${b.kleur};color:${b.tekst}">${b.min}–${b.max}</b>${b.naam}</div>`).join('');
@@ -935,6 +983,7 @@ function voegDagSamen(bestaand, nieuw) {
   const med = [...(bestaand.medicatie || [])];
   (nieuw.medicatie || []).forEach((m) => { if (!med.some((x) => sleutel(x) === sleutel(m))) med.push(m); });
   uit.medicatie = med;
+  if (nieuw.alcohol != null) uit.alcohol = nieuw.alcohol;
   if (!nieuw.demo) delete uit.demo;
   return uit;
 }
@@ -955,6 +1004,8 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
       const inst = instellingen();
       (d.instellingen.middelen || []).forEach((m) => { if (!inst.middelen.some((x) => x.id === m.id || x.naam === m.naam)) inst.middelen.push(m); });
       (d.instellingen.redenen || []).forEach((r) => { if (!inst.redenen.includes(r)) inst.redenen.push(r); });
+      if (!inst.schema) inst.schema = [];
+      (d.instellingen.schema || []).forEach((w) => { if (!inst.schema.some((x) => x.id === w.id || (x.datum === w.datum && x.middel === w.middel))) inst.schema.push(w); });
     }
     bewaar(); tekenMeer();
     st.textContent = `${n} dagen teruggezet ✓`;
@@ -992,7 +1043,8 @@ document.getElementById('demo').addEventListener('click', () => {
       basis < 11 ? zinnen.slecht[Math.floor(Math.random() * zinnen.slecht.length)] : zinnen.goed[Math.floor(Math.random() * zinnen.goed.length)],
     ].filter(Boolean).join(' ');
     const medicatie = basis < 12 && Math.random() < 0.5 ? [{ middelId: null, naam: 'Voorbeeldmiddel', eenheid: 'mg', hoeveelheid: Math.random() < 0.5 ? 500 : 1000, reden: slaap ? 'Slaapproblemen' : 'Hoofdpijn', toelichting: '' }] : [];
-    data.dagen[s] = { vm: r(basis + 1), nm: r(basis - 2), av: r(basis - 3 + (sport ? 2 : 0)), notitie, medicatie, demo: true, gewijzigd: new Date().toISOString() };
+    const alcohol = Math.random() < 0.7 ? (wd >= 4 && Math.random() < 0.6 ? 1 + Math.floor(Math.random() * 4) : 0) : null;
+    data.dagen[s] = { vm: r(basis + 1), nm: r(basis - 2), av: r(basis - 3 + (sport ? 2 : 0)), notitie, medicatie, alcohol, demo: true, gewijzigd: new Date().toISOString() };
     n++;
   }
   bewaar(); tekenMeer();
@@ -1006,6 +1058,192 @@ document.getElementById('demoweg').addEventListener('click', () => {
 });
 
 
+
+/* ------------------------------------------------------------------ */
+/* ALCOHOL                                                            */
+/* ------------------------------------------------------------------ */
+function tekenAlcohol() {
+  const v = dag(gekozenDatum).alcohol;
+  const w = document.getElementById('alcwaarde');
+  w.className = 'waarde' + (v == null ? ' leeg' : '');
+  w.textContent = v == null ? 'niet ingevuld' : v === 0 ? 'geen' : fmtGetal(v);
+  document.getElementById('alcwis').hidden = v == null;
+}
+function zetAlcohol(v) { zetDag(gekozenDatum, { alcohol: v }); tekenAlcohol(); }
+document.getElementById('alcgeen').addEventListener('click', () => zetAlcohol(0));
+document.getElementById('alcplus').addEventListener('click', () => zetAlcohol((dag(gekozenDatum).alcohol ?? 0) + 1));
+document.getElementById('alcmin').addEventListener('click', () => zetAlcohol(Math.max(0, (dag(gekozenDatum).alcohol ?? 0) - 1)));
+document.getElementById('alcwis').addEventListener('click', () => zetAlcohol(null));
+
+function tekenAlcStats(rijen, ingevuld, el = document.getElementById('alcstats')) {
+  const met = rijen.filter((r) => r.alc != null);
+  if (!met.length) { el.innerHTML = ''; return; }
+  const drink = met.filter((r) => r.alc > 0);
+  const perDatum = Object.fromEntries(rijen.map((r) => [r.datum, r]));
+  const groep = (f) => ingevuld.filter((r) => r.alc != null && f(r.alc));
+  const groepNa = (f) => ingevuld.filter((r) => { const v = perDatum[plusDagen(r.datum, -1)]; return v && v.alc != null && f(v.alc); });
+  const G = [['Geen (0)', (a) => a === 0], ['1–2 eenheden', (a) => a > 0 && a <= 2], ['3 of meer', (a) => a >= 3]];
+  el.innerHTML = `
+    <div class="kaart">
+      <h2>Alcohol</h2>
+      <div class="tegels">
+        <div class="tegel"><div class="lbl">Drinkdagen</div><div class="getal">${drink.length}<span class="klein" style="margin:0;font-weight:400">/ ${met.length} ingevuld</span></div></div>
+        <div class="tegel"><div class="lbl">Eenheden totaal</div><div class="getal">${fmtGetal(som(met.map((r) => r.alc)))}</div></div>
+        <div class="tegel"><div class="lbl">Gem. per drinkdag</div><div class="getal">${drink.length ? fmt(gem(drink.map((r) => r.alc))) : '–'}</div></div>
+        <div class="tegel"><div class="lbl">Gem. per week</div><div class="getal">${fmt((som(met.map((r) => r.alc)) / met.length) * 7)}</div></div>
+      </div>
+      <h3 class="subkop">Energie op dezelfde dag</h3>
+      <table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
+        <tbody>${G.map(([l, f]) => vergelijkRij(l, groep(f))).join('')}</tbody></table>
+      <h3 class="subkop">Energie de dag erna</h3>
+      <table><thead><tr><th>Vorige dag</th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
+        <tbody>${G.map(([l, f]) => vergelijkRij(l, groepNa(f))).join('')}</tbody></table>
+      <p class="klein">Volgens de literatuur verstoort alcohol vooral de tweede helft van de nacht. Een effect is dus vooral de dag erna te verwachten. Zie de kennisfiche bij Meer.</p>
+    </div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* VASTE MEDICATIE EN DOSISWIJZIGINGEN                                */
+/* ------------------------------------------------------------------ */
+function schemaLijst() {
+  const inst = instellingen();
+  if (!inst.schema) inst.schema = [];
+  return [...inst.schema].sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+}
+const middelSleutel = (n) => String(n).trim().toLowerCase();
+function vorigeDosis(w) {
+  const eerder = schemaLijst().filter((x) => middelSleutel(x.middel) === middelSleutel(w.middel) && x.datum < w.datum);
+  return eerder.length ? eerder[eerder.length - 1].dosis : null;
+}
+function dosisOp(middel, datum) {
+  const l = schemaLijst().filter((x) => middelSleutel(x.middel) === middelSleutel(middel) && x.datum <= datum);
+  return l.length ? l[l.length - 1] : null;
+}
+function vasteDosissen(datum) {
+  const namen = [...new Set(schemaLijst().map((w) => w.middel))];
+  return namen.map((n) => { const w = dosisOp(n, datum); return w && w.dosis > 0 ? w : null; }).filter(Boolean)
+    .map((w) => ({ middel: w.middel, dosis: w.dosis, eenheid: w.eenheid }));
+}
+const pctTekst = (van, naar) => { const p = Math.round(((naar - van) / van) * 100); return (p > 0 ? '+' : '') + p + '%'; };
+
+let schemaFormOpen = false;
+function tekenSchema() {
+  const el = document.getElementById('schemakaart');
+  const lijst = schemaLijst().reverse();
+  const suggesties = [...new Set(['Diazepam', 'Lorazepam (Temesta)', 'Trazodon', ...lijst.map((w) => w.middel)])];
+  el.innerHTML = `
+    <h2>Vaste medicatie en dosiswijzigingen</h2>
+    <p class="klein" style="margin-top:0">Noteer bij elke start, verhoging of verlaging de nieuwe dagdosis vanaf die datum. Een dosis 0 betekent gestopt. De app rekent de dosis per dag uit en vergelijkt je energie voor en na elke wijziging.</p>
+    ${lijst.length ? `<ul class="medlijst">${lijst.map((w) => {
+      const v = vorigeDosis(w);
+      return `<li><div><b>${escapeHtml(w.middel)} ${fmtGetal(w.dosis)} ${escapeHtml(w.eenheid)}/dag</b>
+        <div class="verschil">vanaf ${datumKort(w.datum)} ${ontleed(w.datum).getFullYear()}${v != null ? ` · was ${fmtGetal(v)} ${escapeHtml(w.eenheid)}${v ? ' (' + pctTekst(v, w.dosis) + ')' : ''}` : ' · start'}${w.opmerking ? ' · ' + escapeHtml(w.opmerking) : ''}</div></div>
+        <button type="button" class="wegknop" data-weg-s="${w.id}" aria-label="Verwijder">✕</button></li>`;
+    }).join('')}</ul>` : ''}
+    ${schemaFormOpen ? `
+      <div class="schemaform">
+        <div class="vol"><label>Middel</label><input type="text" id="sf-middel" list="sf-lijst" placeholder="bv. Diazepam"><datalist id="sf-lijst">${suggesties.map((x) => `<option value="${escapeHtml(x)}">`).join('')}</datalist></div>
+        <div><label>Vanaf datum</label><input type="date" id="sf-datum" value="${vandaag()}"></div>
+        <div><label>Nieuwe dagdosis</label><input type="text" inputmode="decimal" id="sf-dosis" placeholder="bv. 8"></div>
+        <div><label>Eenheid</label><input type="text" id="sf-eenheid" value="mg"></div>
+        <div><label>Opmerking</label><input type="text" id="sf-opm" placeholder="optioneel"></div>
+      </div>
+      <div class="knoppen"><button type="button" id="sf-annuleer">Annuleren</button><button type="button" class="primair" id="sf-bewaar">Bewaren</button></div>`
+    : `<div class="knoppen"><button type="button" id="sf-open">+ Wijziging toevoegen</button></div>`}`;
+  el.querySelectorAll('[data-weg-s]').forEach((b) => b.addEventListener('click', () => {
+    if (!confirm('Deze wijziging verwijderen?')) return;
+    const inst = instellingen(); inst.schema = inst.schema.filter((x) => x.id !== b.dataset.wegS); bewaar(); tekenSchema();
+  }));
+  if (!schemaFormOpen) { document.getElementById('sf-open').addEventListener('click', () => { schemaFormOpen = true; tekenSchema(); }); return; }
+  document.getElementById('sf-annuleer').addEventListener('click', () => { schemaFormOpen = false; tekenSchema(); });
+  document.getElementById('sf-bewaar').addEventListener('click', () => {
+    const middel = document.getElementById('sf-middel').value.trim();
+    const datum = document.getElementById('sf-datum').value;
+    const ruw = document.getElementById('sf-dosis').value.replace(',', '.').trim();
+    const dosis = Number(ruw);
+    if (!middel || !datum || ruw === '' || Number.isNaN(dosis) || dosis < 0) { alert('Vul middel, datum en een geldige dagdosis in (0 = gestopt).'); return; }
+    const inst = instellingen(); if (!inst.schema) inst.schema = [];
+    // dezelfde schrijfwijze gebruiken als een bestaand middel
+    const bestaand = inst.schema.find((x) => middelSleutel(x.middel) === middelSleutel(middel));
+    inst.schema.push({ id: nieuwId(), middel: bestaand ? bestaand.middel : middel, datum, dosis, eenheid: document.getElementById('sf-eenheid').value.trim(), opmerking: document.getElementById('sf-opm').value.trim() });
+    bewaar(); schemaFormOpen = false; tekenSchema();
+  });
+}
+
+function tekenSchemaStats(rijen, el = document.getElementById('schemastats')) {
+  const schema = schemaLijst();
+  if (!schema.length || !rijen.length) { el.innerHTML = ''; return; }
+  const van = rijen[0].datum, tot = rijen[rijen.length - 1].datum;
+  const middelen = [...new Set(schema.map((w) => w.middel))].filter((m) => rijen.some((r) => dosisOp(m, r.datum)));
+  const wijzigingen = schema.filter((w) => w.datum >= plusDagen(van, -28) && w.datum <= tot);
+  const dagGemVan = (a, b) => {
+    const xs = Object.values(data.dagen).length ? dagenTussen(a, b).map((d) => data.dagen[d]).filter((e) => e && dagGemiddelde(e) != null).map(dagGemiddelde) : [];
+    return { g: gem(xs), n: xs.length };
+  };
+  const cel = (o) => (o.g == null ? '<td>–</td>' : `<td class="cel" style="background:${kleurVan(Math.round(o.g))};color:${blokVan(Math.round(o.g)).tekst}">${fmt(o.g)}<div style="font-size:10px;font-weight:400">${o.n}d</div></td>`);
+  el.innerHTML = `
+    <div class="kaart">
+      <h2>Vaste medicatie</h2>
+      ${middelen.map((m) => `<div class="klein" style="margin:10px 0 2px;color:var(--tekst);font-weight:600">${escapeHtml(m)} (dagdosis)</div><div class="grafiek" data-dosis="${escapeHtml(m)}"></div>`).join('')}
+      ${wijzigingen.length ? `
+      <h3 class="subkop">Energie rond dosiswijzigingen</h3>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Wijziging</th><th>7 d vóór</th><th>d 1–7</th><th>d 8–14</th><th>d 15–28</th></tr></thead>
+        <tbody>${wijzigingen.map((w) => {
+          const v = vorigeDosis(w);
+          return `<tr><td style="white-space:normal">${datumKort(w.datum)}<br><b>${escapeHtml(w.middel)}</b> ${v != null ? fmtGetal(v) + '→' : ''}${fmtGetal(w.dosis)} ${escapeHtml(w.eenheid)}${v ? ` <span class="verschil">${pctTekst(v, w.dosis)}</span>` : ''}</td>
+            ${cel(dagGemVan(plusDagen(w.datum, -7), plusDagen(w.datum, -1)))}${cel(dagGemVan(w.datum, plusDagen(w.datum, 6)))}${cel(dagGemVan(plusDagen(w.datum, 7), plusDagen(w.datum, 13)))}${cel(dagGemVan(plusDagen(w.datum, 14), plusDagen(w.datum, 27)))}</tr>`;
+        }).join('')}</tbody></table></div>
+      <p class="klein">Gemiddelde dagscore. "d 1–7" is de wijzigingsdag en de 6 dagen erna. Het kleine getal is het aantal dagen met een score. Andere wijzigingen, alcohol of gebeurtenissen in dezelfde periode kunnen meespelen. Diazepam werkt lang na, dus kijk zeker ook naar week 2–4 (zie de kennisfiche).</p>` : ''}
+    </div>`;
+  el.querySelectorAll('[data-dosis]').forEach((h) => grafiekDosis(h, rijen, h.dataset.dosis));
+}
+
+/* Trapgrafiek van de dagdosis over dezelfde periode als de andere grafieken */
+function grafiekDosis(houder, rijen, middel) {
+  const W = 340, H = 70, L = 26, R = 8, T = 6, B = 16;
+  const s = svg(W, H);
+  const doses = rijen.map((r) => { const w = dosisOp(middel, r.datum); return w ? w.dosis : null; });
+  const max = Math.max(...doses.filter((d) => d != null), 0.0001);
+  const x = (i) => L + (rijen.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (rijen.length - 1));
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  el('line', { x1: L, x2: W - R, y1: y(0), y2: y(0), class: 'as' }, s);
+  [0, max].forEach((v) => { const t = el('text', { x: L - 5, y: y(v) + 3, 'text-anchor': 'end' }, s); t.textContent = fmtGetal(v); });
+  let d = ''; let pen = false;
+  doses.forEach((v, i) => { if (v == null) { pen = false; return; } d += pen ? `H${x(i).toFixed(1)}V${y(v).toFixed(1)}` : `M${x(i).toFixed(1)} ${y(v).toFixed(1)}`; pen = true; });
+  if (d) el('path', { d, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2 }, s);
+  [0, rijen.length - 1].forEach((i, k) => { const t = el('text', { x: x(i), y: H - 3, 'text-anchor': k ? 'end' : 'start' }, s); t.textContent = datumKort(rijen[i].datum); });
+  houder.appendChild(s);
+}
+
+/* ------------------------------------------------------------------ */
+/* KENNIS                                                             */
+/* ------------------------------------------------------------------ */
+function kennisHTML(fiches, open) {
+  const gebruikt = new Set();
+  const delen = fiches.map((f) => `
+    <details ${open ? 'open' : ''}><summary>${escapeHtml(f.naam)}</summary><ul>${f.punten.map((p) => {
+      p.bronnen.forEach((b) => gebruikt.add(b));
+      return `<li>${p.soort === 'afleiding' ? '<span class="afl">afleiding</span>' : ''}${escapeHtml(p.tekst)} <span class="ref">[${p.bronnen.map((b) => bronLabel(b)).join('; ')}]</span></li>`;
+    }).join('')}</ul></details>`).join('');
+  return `${delen}
+    <h3 class="subkop">Bronnen</h3>
+    <ol class="bronlijst">${[...gebruikt].map((b) => `<li>${escapeHtml(KENNIS.bronnen[b].apa)} <a href="https://doi.org/${KENNIS.bronnen[b].doi}" target="_blank" rel="noopener">https://doi.org/${KENNIS.bronnen[b].doi}</a></li>`).join('')}</ol>
+    <p class="klein">${escapeHtml(KENNIS.disclaimer)} "Afleiding" betekent dat het punt een redenering is op basis van de bronnen, geen letterlijke bevinding.</p>`;
+}
+function bronLabel(b) {
+  const apa = KENNIS.bronnen[b].apa;
+  const jaar = (apa.match(/\((\d{4})\)/) || [])[1] || '';
+  const auteur = apa.startsWith('The ') ? 'Addiction' : apa.split(',')[0];
+  return `${auteur}${apa.includes(' et al.') || apa.includes(', &') ? ' e.a.' : ''}, ${jaar}`;
+}
+function tekenKennis() {
+  document.getElementById('kenniskaart').innerHTML = `
+    <h2>Kennisfiches medicatie en alcohol</h2>
+    <p class="klein" style="margin-top:0">Samengevat uit wetenschappelijke literatuur (gecontroleerd via PubMed en Scite). Deze fiches gaan ook mee in de AI-tekst en kunnen in het PDF-rapport.</p>
+    <div class="kennis">${kennisHTML(KENNIS.stoffen, false)}</div>`;
+}
+
 /* ------------------------------------------------------------------ */
 /* PDF-RAPPORT (via het afdrukvenster van iOS → bewaren als PDF)      */
 /* ------------------------------------------------------------------ */
@@ -1013,6 +1251,9 @@ const RAPPORT_ONDERDELEN = [
   ['samenvatting', 'Samenvatting en cijfers'],
   ['grafieken', 'Grafieken'],
   ['medicatie', 'Medicatie'],
+  ['schema', 'Vaste medicatie en dosiswijzigingen'],
+  ['alcohol', 'Alcohol'],
+  ['kennis', 'Farmacologische achtergrond en bronnen'],
   ['dagen', 'Dag-per-dag overzicht'],
   ['notities', 'Notities in het dagoverzicht'],
 ];
@@ -1020,6 +1261,7 @@ let rapportOpen = false;
 function rapportOpties() {
   const inst = instellingen();
   if (!inst.rapport) inst.rapport = { samenvatting: true, grafieken: true, medicatie: true, dagen: true, notities: false };
+  ['schema', 'alcohol', 'kennis'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
   return inst.rapport;
 }
 
@@ -1083,19 +1325,22 @@ function bouwRapport() {
     <section class="rsectie grafiek"><h2>Tijd per kleurblok</h2><div id="r-verdeling"></div></section>
     <section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
       <p class="rklein">Per dag van boven naar onder: voormiddag, namiddag, avond. Wit bolletje: medicatie genomen.</p></section>` : ''}
+    ${o.schema ? '<div id="r-schema"></div>' : ''}
     ${o.medicatie ? '<div id="r-med"></div>' : ''}
+    ${o.alcohol ? '<div id="r-alc"></div>' : ''}
     ${o.dagen ? `
     <section class="rsectie-los">
       <h2>Dag per dag</h2>
       <table class="rtabel rdagen">
-        <thead><tr><th>Datum</th><th>VM</th><th>NM</th><th>AV</th><th>Gem.</th><th>Medicatie</th>${o.notities ? '<th>Notitie</th>' : ''}</tr></thead>
-        <tbody>${rijen.filter((x) => x.gem != null || x.med.length || (o.notities && x.notitie.trim())).map((x) => `
+        <thead><tr><th>Datum</th><th>VM</th><th>NM</th><th>AV</th><th>Gem.</th><th>Alc.</th><th>Medicatie</th>${o.notities ? '<th>Notitie</th>' : ''}</tr></thead>
+        <tbody>${rijen.filter((x) => x.gem != null || x.med.length || x.alc != null || (o.notities && x.notitie.trim())).map((x) => `
           <tr><td class="rdatum">${WEEKDAGEN[weekdagIdx(x.datum)]} ${ontleed(x.datum).toLocaleDateString('nl-BE', { day: 'numeric', month: 'numeric', year: '2-digit' })}</td>
-          ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td>
+          ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td><td>${x.alc != null ? fmtGetal(x.alc) : ''}</td>
           <td class="rtekst">${x.med.map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` <span class="rgrijs">(${escapeHtml(m.reden)})</span>` : '')).join('<br>')}</td>
           ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
       </table>
     </section>` : ''}
+    ${o.kennis ? '<div id="r-kennis"></div>' : ''}
     <footer class="rvoet">Gemaakt op ${new Date().toLocaleString('nl-BE')} met Energiedagboek ${VERSIE}</footer>`;
 
   if (o.grafieken && ingevuld.length) {
@@ -1103,11 +1348,14 @@ function bouwRapport() {
     grafiekVerdeling(document.getElementById('r-verdeling'), perDeel);
     grafiekKalender(document.getElementById('r-kalender'), rijen);
   }
-  if (o.medicatie) {
-    tekenMedStats(rijen, ingevuld, document.getElementById('r-med'));
-    const k = document.querySelector('#r-med .kaart');
-    if (k) k.className = 'rsectie';
+  if (o.medicatie) tekenMedStats(rijen, ingevuld, document.getElementById('r-med'));
+  if (o.schema) tekenSchemaStats(rijen, document.getElementById('r-schema'));
+  if (o.alcohol) tekenAlcStats(rijen, ingevuld, document.getElementById('r-alc'));
+  if (o.kennis) {
+    const namen = [...schemaLijst().map((w) => w.middel), ...rijen.flatMap((x) => x.med.map((m) => m.naam))];
+    document.getElementById('r-kennis').innerHTML = `<section class="rsectie-los kennis"><h2>Farmacologische achtergrond</h2>${kennisHTML(relevanteKennis(namen, rijen.some((x) => x.alc != null)), true)}</section>`;
   }
+  r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart').forEach((k) => { k.className = 'rsectie'; });
 }
 
 function maakRapport() {
