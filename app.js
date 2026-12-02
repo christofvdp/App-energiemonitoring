@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.8.0';
+const VERSIE = '0.8.1';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -1119,7 +1119,7 @@ function tekenAlcStats(rijen, ingevuld, el = document.getElementById('alcstats')
       <h3 class="subkop">Energie de dag erna</h3>
       <table><thead><tr><th>Vorige dag</th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
         <tbody>${G.map(([l, f]) => vergelijkRij(l, groepNa(f))).join('')}</tbody></table>
-      <p class="klein">Volgens de literatuur verstoort alcohol vooral de tweede helft van de nacht. Een effect is dus vooral de dag erna te verwachten. Zie de kennisfiche bij Meer.</p>
+      <p class="klein kennisnoot">Volgens de literatuur verstoort alcohol vooral de tweede helft van de nacht. Een effect is dus vooral de dag erna te verwachten. Zie de kennisfiche bij Meer.</p>
     </div>`;
 }
 
@@ -1215,7 +1215,7 @@ function tekenSchemaStats(rijen, el = document.getElementById('schemastats')) {
           return `<tr><td style="white-space:normal">${datumKort(w.datum)}<br><b>${escapeHtml(w.middel)}</b> ${v != null ? fmtGetal(v) + '→' : ''}${fmtGetal(w.dosis)} ${escapeHtml(w.eenheid)}${v ? ` <span class="verschil">${pctTekst(v, w.dosis)}</span>` : ''}</td>
             ${cel(dagGemVan(plusDagen(w.datum, -7), plusDagen(w.datum, -1)))}${cel(dagGemVan(w.datum, plusDagen(w.datum, 6)))}${cel(dagGemVan(plusDagen(w.datum, 7), plusDagen(w.datum, 13)))}${cel(dagGemVan(plusDagen(w.datum, 14), plusDagen(w.datum, 27)))}</tr>`;
         }).join('')}</tbody></table></div>
-      <p class="klein">Gemiddelde dagscore. "d 1–7" is de wijzigingsdag en de 6 dagen erna. Het kleine getal is het aantal dagen met een score. Andere wijzigingen, alcohol of gebeurtenissen in dezelfde periode kunnen meespelen. Diazepam werkt lang na, dus kijk zeker ook naar week 2–4 (zie de kennisfiche).</p>` : ''}
+      <p class="klein">Gemiddelde dagscore. "d 1–7" is de wijzigingsdag en de 6 dagen erna. Het kleine getal is het aantal dagen met een score. Andere wijzigingen, alcohol of gebeurtenissen in dezelfde periode kunnen meespelen.<span class="kennisnoot"> Diazepam werkt lang na, dus kijk zeker ook naar week 2–4 (zie de kennisfiche).</span></p>` : ''}
     </div>`;
   el.querySelectorAll('[data-dosis]').forEach((h) => grafiekDosis(h, rijen, h.dataset.dosis));
 }
@@ -1420,8 +1420,8 @@ function tekenArtsVragen(rijen, el = document.getElementById('artsvragen'), rapp
   el.innerHTML = `
     <div class="kaart artsvragen">
       <h2>Vragen voor je arts</h2>
-      <p class="klein" style="margin-top:0">Voorgesteld op basis van je gegevens in deze periode. Je arts kent je volledige situatie en kan hier gericht op ingaan. Voor een rijkere lijst: laat Claude ze verfijnen via het tabblad AI.</p>
-      <ol>${vragen.map((v) => `<li>${escapeHtml(v.vraag)}<div class="klein">${escapeHtml(v.waarom)}</div></li>`).join('')}</ol>
+      ${rapport ? '' : '<p class="klein" style="margin-top:0">Voorgesteld op basis van je gegevens in deze periode. Je arts kent je volledige situatie en kan hier gericht op ingaan. Voor een rijkere lijst: laat Claude ze verfijnen via het tabblad AI.</p>'}
+      <ol>${vragen.map((v) => `<li>${escapeHtml(v.vraag)}${rapport ? '' : `<div class="klein">${escapeHtml(v.waarom)}</div>`}</li>`).join('')}</ol>
       ${rapport ? '' : '<div class="knoppen"><button type="button" id="vragenkopie">Kopieer de vragen</button></div><p class="status" id="vragenstatus"></p>'}
     </div>`;
   if (rapport) return;
@@ -1443,7 +1443,6 @@ const RAPPORT_ONDERDELEN = [
   ['vragen', 'Vragen voor mijn arts'],
   ['schema', 'Vaste medicatie en dosiswijzigingen'],
   ['alcohol', 'Alcohol'],
-  ['kennis', 'Farmacologische achtergrond en bronnen'],
   ['dagen', 'Dag-per-dag overzicht'],
   ['notities', 'Notities in het dagoverzicht'],
 ];
@@ -1451,7 +1450,7 @@ let rapportOpen = false;
 function rapportOpties() {
   const inst = instellingen();
   if (!inst.rapport) inst.rapport = { samenvatting: true, grafieken: true, medicatie: true, dagen: true, notities: false };
-  ['schema', 'alcohol', 'kennis', 'vragen'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
+  ['schema', 'alcohol', 'vragen'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
   return inst.rapport;
 }
 
@@ -1533,7 +1532,6 @@ function bouwRapport() {
           ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
       </table>
     </section>` : ''}
-    ${o.kennis ? '<div id="r-kennis"></div>' : ''}
     <footer class="rvoet">Gemaakt op ${new Date().toLocaleString('nl-BE')} met Energiedagboek ${VERSIE}</footer>`;
 
   if (o.grafieken && ingevuld.length) {
@@ -1545,10 +1543,8 @@ function bouwRapport() {
   if (o.schema) tekenSchemaStats(rijen, document.getElementById('r-schema'));
   if (o.vragen) tekenArtsVragen(rijen, document.getElementById('r-vragen'), true);
   if (o.alcohol) tekenAlcStats(rijen, ingevuld, document.getElementById('r-alc'));
-  if (o.kennis) {
-    const namen = [...schemaLijst().map((w) => w.middel), ...rijen.flatMap((x) => x.med.map((m) => m.naam))];
-    document.getElementById('r-kennis').innerHTML = `<section class="rsectie-los kennis"><h2>Farmacologische achtergrond</h2>${kennisHTML(relevanteKennis(namen, rijen.some((x) => x.alc != null)), true)}</section>`;
-  }
+  // geen farmacologische uitleg of bronvermeldingen in het rapport
+  r.querySelectorAll('.kennisnoot').forEach((e) => e.remove());
   r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-vragen .kaart').forEach((k) => { k.className = 'rsectie'; });
 }
 
