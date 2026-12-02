@@ -209,7 +209,7 @@ summary { color: var(--accent); font-size: 14px; cursor: pointer; }
 .medlijst { list-style: none; margin: 0 0 4px; padding: 0; }
 .medlijst li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--lijn); font-size: 15px; }
 .medlijst li:last-child { border-bottom: 0; }
-.wegknop { width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; color: var(--zacht); font-size: 14px; flex: none; }
+.wegknop, .wegknop-g { width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; color: var(--zacht); font-size: 14px; flex: none; }
 .medform { margin-top: 8px; }
 .medform .lbl { font-size: 13px; color: var(--zacht); margin: 10px 0 4px; }
 .medform > input { margin-top: 10px; }
@@ -301,3 +301,24 @@ details.val summary { font-weight: 500; font-size: 12px; color: #2e7d4f; }
 .artsvragen li { margin-bottom: 12px; font-size: 15px; }
 .artsvragen li .klein { margin-top: 2px; }
 #rapport .artsvragen li { font-size: 10pt; }
+
+/* ---------- delen & leesmodus ---------- */
+#leesbalk { margin-top: 6px; padding: 8px 12px; border-radius: 12px; background: #2f5d8a; color: #fff; font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+#leesbalk[hidden] { display: none; }
+#leesbalk button { min-height: 32px; padding: 4px 10px; font-size: 13px; background: #fff; color: #2f5d8a; border: 0; flex: none; }
+body.lees #deelkaart, body.lees #backupkaart, body.lees #demokaart, body.lees #wiskaart, body.lees #medinstellingen,
+body.lees #view-dag .schuifrij, body.lees #view-dag .schaalticks, body.lees #view-dag .wis, body.lees #medformulier,
+body.lees .wegknop, body.lees #schemakaart .knoppen, body.lees .alcrij { display: none !important; }
+.deelvelden { display: grid; gap: 8px; margin-top: 10px; }
+.deelvelden input[type=text], .deelvelden input[type=date] { width: 100%; }
+.gedeeldlijst { list-style: none; padding: 0; margin: 8px 0 0; }
+.gedeeldlijst li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--lijn); }
+.gedeeldlijst li:last-child { border-bottom: 0; }
+.gedeeldlijst .acties { display: flex; gap: 6px; flex: none; }
+.gedeeldlijst .acties button { min-height: 36px; padding: 6px 12px; font-size: 14px; }
+@media (min-width: 900px) {
+  main { max-width: 880px; }
+  .topbar { max-width: 880px; margin: 0 auto; }
+  .tegels { grid-template-columns: repeat(4, 1fr); }
+  .grafiek svg { max-width: 620px; margin: 0 auto; }
+}

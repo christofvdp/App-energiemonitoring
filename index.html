@@ -18,6 +18,7 @@
 <body>
   <header class="topbar">
     <h1 id="titel">Vandaag</h1>
+    <div id="leesbalk" hidden></div>
   </header>
 
   <main>
@@ -101,7 +102,11 @@
 
     <!-- ============ INSTELLINGEN ============ -->
     <section id="view-meer" class="view">
-      <div class="kaart">
+      <div class="kaart" id="deelkaart"></div>
+
+      <div class="kaart" id="gedeeldkaart"></div>
+
+      <div class="kaart" id="backupkaart">
         <h2>Backup</h2>
         <p class="klein">Je gegevens staan alleen op dit toestel. Maak regelmatig een backup en bewaar die in Bestanden of iCloud Drive.</p>
         <div class="knoppen">
@@ -123,7 +128,7 @@
         <div id="legende" class="legende"></div>
       </div>
 
-      <div class="kaart">
+      <div class="kaart" id="demokaart">
         <h2>Uitproberen</h2>
         <p class="klein">Vul de app met 60 dagen nepgegevens om de statistieken en grafieken te testen. Je eigen gegevens blijven bewaard en de nepgegevens kun je achteraf weer wissen.</p>
         <div class="knoppen">
@@ -132,7 +137,7 @@
         </div>
       </div>
 
-      <div class="kaart gevaar">
+      <div class="kaart gevaar" id="wiskaart">
         <h2>Alles wissen</h2>
         <p class="klein">Verwijdert al je scores en notities van dit toestel.</p>
         <button class="rood" id="wisalles">Alles wissen</button>

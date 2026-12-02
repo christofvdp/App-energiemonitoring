@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.6.0';
+const VERSIE = '0.7.0';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -45,6 +45,8 @@ function dagenTussen(van, tot) {
 /* Opslag                                                             */
 /* ------------------------------------------------------------------ */
 let data = laad();
+let eigenData = data;   // het eigen dagboek, ook terwijl een gedeeld dagboek open staat
+let leesmodus = null;   // { id, naam, gemaakt, van, tot, inhoud } als een gedeeld dagboek open staat
 
 function laad() {
   try {
@@ -57,6 +59,7 @@ function laad() {
   return { versie: 1, dagen: {}, meta: {} };
 }
 function bewaar() {
+  if (leesmodus) return true; // een gedeeld dagboek wordt nooit gewijzigd
   try {
     localStorage.setItem(OPSLAG_SLEUTEL, JSON.stringify(data));
     return true;
@@ -67,6 +70,7 @@ function bewaar() {
 }
 function dag(s) { return data.dagen[s] || { vm: null, nm: null, av: null, notitie: '' }; }
 function zetDag(s, veranderingen) {
+  if (leesmodus) return false;
   const huidig = { ...dag(s), ...veranderingen, gewijzigd: new Date().toISOString() };
   const leeg = DELEN.every((d) => huidig[d.key] == null) && !(huidig.notitie || '').trim() && !(huidig.medicatie || []).length && huidig.alcohol == null;
   if (leeg) delete data.dagen[s]; else data.dagen[s] = huidig;
@@ -195,6 +199,7 @@ function tekenDag() {
   document.getElementById('volgende').disabled = gekozenDatum >= t;
   DELEN.forEach((d) => toonDagdeel(d.key));
   if (document.activeElement !== elNotitie) elNotitie.value = e.notitie || '';
+  elNotitie.readOnly = !!leesmodus;
   elOpgeslagen.textContent = '';
   medFormOpen = false;
   tekenMed();
@@ -375,7 +380,7 @@ const PERIODES = [
 let periode = { id: '30', van: plusDagen(vandaag(), -29), tot: vandaag() };
 
 function berekenPeriode() {
-  const t = vandaag();
+  const t = leesmodus && leesmodus.tot < vandaag() ? leesmodus.tot : vandaag();
   if (periode.id === 'eigen') return { van: periode.van <= periode.tot ? periode.van : periode.tot, tot: periode.van <= periode.tot ? periode.tot : periode.van };
   if (periode.id === 'alles') {
     const sleutels = Object.keys(data.dagen).sort();
@@ -860,6 +865,7 @@ function maakPrompt() {
   const focus = document.getElementById('ai-focus').value.trim();
 
   const kopregels = [
+    ...(leesmodus ? [`Let op: dit zijn gegevens uit een gedeelde momentopname van het energiedagboek van ${leesmodus.naam || 'een patiënt'} (gedeeld op ${leesmodus.gemaakt.slice(0, 10)}). "Ik" verwijst in deze tekst naar die persoon. De lezer is een behandelaar.`, ''] : []),
     'Ik houd een energiedagboek bij. Per dagdeel (VM = voormiddag, NM = namiddag, AV = avond) geef ik mijn energieniveau een score van 0 (helemaal leeg) tot 24 (topenergie). '
       + 'De schaal is ingedeeld in kleurblokken: 0–3 zwart, 4–7 rood, 8–11 oranje, 12–15 lichtblauw, 16–19 lichtgroen, 20–24 donkergroen.',
     metNotities ? 'Per dag schrijf ik ook vrije notities.' : 'Ik deel de scores zonder notities.',
@@ -947,6 +953,8 @@ document.getElementById('ai-kopieer').addEventListener('click', async () => {
 /* MEER-scherm: backup, legende, demo, wissen                         */
 /* ------------------------------------------------------------------ */
 function tekenMeer() {
+  tekenDeelKaart();
+  tekenGedeeldKaart();
   tekenSchema();
   tekenKennis();
   tekenMedInstellingen();
@@ -1003,6 +1011,10 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
   const st = document.getElementById('backupstatus');
   try {
     const d = JSON.parse(await f.text());
+    if (d && d.soort === 'deel') {
+      if (confirm('Dit is een gedeeld dagboek van iemand anders, geen backup. Wil je het openen in de leesmodus (je eigen gegevens blijven onaangeroerd)?')) bewaarGedeeld(d, true);
+      return;
+    }
     if (!d || typeof d.dagen !== 'object') throw new Error('Dit is geen geldig backupbestand.');
     const n = Object.keys(d.dagen).length;
     const ns = ((d.instellingen || {}).schema || []).length;
@@ -1482,7 +1494,8 @@ function bouwRapport() {
   const r = document.getElementById('rapport');
   r.innerHTML = `
     <header class="rkop">
-      <h1>Energiedagboek</h1>
+      <h1>Energiedagboek${data.meta && data.meta.naam ? ' – ' + escapeHtml(data.meta.naam) : ''}</h1>
+      ${leesmodus ? `<p>Gedeelde momentopname van ${new Date(leesmodus.gemaakt).toLocaleString('nl-BE')}</p>` : ''}
       <p>${datumLang(p.van)} – ${datumLang(p.tot)} · ${rijen.length} dagen, waarvan ${ingevuld.length} met scores</p>
       <p class="rlegende">Schaal 0–24: ${BLOKKEN.map((b) => `<span><i style="background:${b.kleur}"></i>${b.min}–${b.max}</span>`).join('')}</p>
     </header>
@@ -1651,6 +1664,155 @@ function zetSvgStijlenVast(r) {
   });
 }
 
+
+/* ------------------------------------------------------------------ */
+/* DELEN MET EEN BEHANDELAAR + LEESMODUS                              */
+/* ------------------------------------------------------------------ */
+const GEDEELD_SLEUTEL = 'energiedagboek.gedeeld';
+const ACTIEF_SLEUTEL = 'energiedagboek.leesmodus';
+const DEEL_ONDERDELEN = [
+  ['notities', 'Notities'],
+  ['medicatie', 'Medicatie indien nodig'],
+  ['schema', 'Vaste medicatie en dosiswijzigingen'],
+  ['alcohol', 'Alcohol'],
+];
+
+function deelOpties() {
+  const inst = eigenData.instellingen || (eigenData.instellingen = { middelen: [], redenen: [] });
+  if (!inst.delen) inst.delen = { notities: false, medicatie: true, schema: true, alcohol: true, van: '' };
+  return inst.delen;
+}
+
+function tekenDeelKaart() {
+  const el = document.getElementById('deelkaart');
+  if (leesmodus) { el.innerHTML = ''; return; }
+  const o = deelOpties();
+  const eerste = Object.keys(eigenData.dagen).sort()[0] || vandaag();
+  el.innerHTML = `
+    <h2>Delen met behandelaar</h2>
+    <p class="klein" style="margin-top:0">Maak een momentopname van je gegevens tot vandaag. Je behandelaar opent ze met dezelfde app-link in een leesmodus en kan zelf statistieken, grafieken en PDF-rapporten bekijken, maar niets wijzigen. Nieuwe gegevens deel je met een nieuwe momentopname.</p>
+    <div class="deelvelden">
+      <label class="veld" style="margin:0">Naam op het rapport<input type="text" id="deel-naam" value="${escapeHtml((eigenData.meta && eigenData.meta.naam) || '')}" placeholder="bv. je voornaam"></label>
+      <label class="veld" style="margin:0">Vanaf datum<input type="date" id="deel-van" value="${o.van || eerste}"></label>
+    </div>
+    <div class="klein" style="margin-top:12px;color:var(--tekst);font-weight:600">Wat wil je delen?</div>
+    <label class="vink"><input type="checkbox" checked disabled> Energiescores (altijd)</label>
+    ${DEEL_ONDERDELEN.map(([k, l]) => `<label class="vink"><input type="checkbox" data-deel="${k}" ${o[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+    <div class="knoppen"><button type="button" class="primair" id="deel-maak">Deelbestand maken</button></div>
+    <p class="status" id="deel-status"></p>
+    <p class="klein">Het bestand bevat gezondheidsgegevens. Deel het alleen rechtstreeks met je behandelaar, bij voorkeur via een beveiligd kanaal.</p>`;
+  el.querySelectorAll('[data-deel]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.deel] = c.checked; bewaarEigen(); }));
+  document.getElementById('deel-van').addEventListener('change', (e) => { o.van = e.target.value; bewaarEigen(); });
+  document.getElementById('deel-naam').addEventListener('change', (e) => { eigenData.meta = { ...(eigenData.meta || {}), naam: e.target.value.trim() }; bewaarEigen(); });
+  document.getElementById('deel-maak').addEventListener('click', maakDeelbestand);
+}
+function bewaarEigen() { try { localStorage.setItem(OPSLAG_SLEUTEL, JSON.stringify(eigenData)); } catch (e) { alert('Opslaan mislukt: ' + e.message); } }
+
+async function maakDeelbestand() {
+  slaNotitieNuOp();
+  const o = deelOpties();
+  const van = document.getElementById('deel-van').value || '0000-00-00';
+  const tot = vandaag();
+  const naam = (eigenData.meta && eigenData.meta.naam) || '';
+  const dagen = {};
+  Object.keys(eigenData.dagen).filter((d) => d >= van && d <= tot).sort().forEach((d) => {
+    const e = eigenData.dagen[d];
+    const uit = {};
+    DELEN.forEach((dl) => { if (e[dl.key] != null) uit[dl.key] = e[dl.key]; });
+    if (o.notities && (e.notitie || '').trim()) uit.notitie = e.notitie;
+    if (o.medicatie && (e.medicatie || []).length) uit.medicatie = e.medicatie.map((m) => ({ naam: m.naam, eenheid: m.eenheid, hoeveelheid: m.hoeveelheid, reden: m.reden, toelichting: m.toelichting }));
+    if (o.alcohol && e.alcohol != null) uit.alcohol = e.alcohol;
+    if (Object.keys(uit).length) dagen[d] = uit;
+  });
+  const inhoud = ['scores', ...DEEL_ONDERDELEN.filter(([k]) => o[k]).map(([k]) => k)];
+  const pak = {
+    soort: 'deel', versie: 1, app: 'Energiedagboek ' + VERSIE, gemaakt: new Date().toISOString(), naam, van, tot, inhoud,
+    data: { versie: 1, dagen, meta: { naam }, instellingen: { middelen: [], redenen: [], schema: o.schema ? (eigenData.instellingen.schema || []).filter((w) => w.datum <= tot) : [] } },
+  };
+  const bestandsnaam = `energiedagboek-gedeeld${naam ? '-' + naam.replace(/[^\w-]+/g, '_') : ''}-${tot}.json`;
+  const bestand = new File([JSON.stringify(pak)], bestandsnaam, { type: 'application/json' });
+  const st = document.getElementById('deel-status');
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [bestand] })) await navigator.share({ files: [bestand], title: 'Energiedagboek (gedeeld)' });
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(bestand); a.download = bestandsnaam; document.body.appendChild(a); a.click(); a.remove(); }
+    st.textContent = `Deelbestand gemaakt ✓ (${Object.keys(dagen).length} dagen). Stuur het naar je behandelaar.`;
+  } catch (e) { if (e.name !== 'AbortError') st.textContent = 'Delen mislukt: ' + e.message; }
+}
+
+function gedeeldLijst() {
+  try { return JSON.parse(localStorage.getItem(GEDEELD_SLEUTEL) || '[]'); } catch { return []; }
+}
+function bewaarGedeeld(pak, openen) {
+  if (!pak.data || typeof pak.data.dagen !== 'object') { alert('Dit deelbestand is onvolledig.'); return; }
+  const lijst = gedeeldLijst();
+  const id = (pak.naam || 'dagboek') + '|' + pak.gemaakt;
+  const item = { id, naam: pak.naam || '', gemaakt: pak.gemaakt, van: pak.van, tot: pak.tot, inhoud: pak.inhoud || [], data: pak.data };
+  const i = lijst.findIndex((x) => x.id === id);
+  if (i >= 0) lijst[i] = item; else lijst.push(item);
+  try { localStorage.setItem(GEDEELD_SLEUTEL, JSON.stringify(lijst)); }
+  catch (e) { alert('Bewaren mislukt (opslag vol?): ' + e.message + '. Verwijder oudere gedeelde dagboeken en probeer opnieuw.'); return; }
+  if (openen) openLees(id); else tekenGedeeldKaart();
+}
+
+function tekenGedeeldKaart() {
+  const el = document.getElementById('gedeeldkaart');
+  const lijst = gedeeldLijst().sort((a, b) => (a.gemaakt < b.gemaakt ? 1 : -1));
+  const inhoudTekst = (x) => x.inhoud.map((k) => ({ scores: 'scores', notities: 'notities', medicatie: 'medicatie', schema: 'dosiswijzigingen', alcohol: 'alcohol' })[k] || k).join(', ');
+  el.innerHTML = `
+    <h2>Gedeeld dagboek bekijken</h2>
+    <p class="klein" style="margin-top:0">Voor behandelaars: open een deelbestand dat je van een patiënt kreeg. Het opent in een leesmodus en blijft hier bewaard, zodat je het later opnieuw kunt bekijken. ${lijst.length ? '' : 'Er zijn nog geen gedeelde dagboeken op dit toestel.'}</p>
+    ${lijst.length ? `<ul class="gedeeldlijst">${lijst.map((x) => `
+      <li><div><b>${escapeHtml(x.naam || 'Zonder naam')}</b>${leesmodus && leesmodus.id === x.id ? ' <span class="afl">open</span>' : ''}
+        <div class="verschil">gedeeld op ${new Date(x.gemaakt).toLocaleDateString('nl-BE')} · ${datumKort(x.van)} ${x.van.slice(0, 4)} – ${datumKort(x.tot)} ${x.tot.slice(0, 4)} · ${escapeHtml(inhoudTekst(x))}</div></div>
+        <div class="acties"><button type="button" data-open="${escapeHtml(x.id)}">Openen</button><button type="button" class="wegknop-g" data-weg-g="${escapeHtml(x.id)}" aria-label="Verwijderen">✕</button></div></li>`).join('')}</ul>` : ''}
+    <div class="knoppen"><label class="knop">Deelbestand openen<input type="file" id="importdeel" accept=".json,application/json" hidden></label></div>`;
+  el.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openLees(b.dataset.open)));
+  el.querySelectorAll('[data-weg-g]').forEach((b) => b.addEventListener('click', () => {
+    if (!confirm('Dit gedeelde dagboek van dit toestel verwijderen?')) return;
+    if (leesmodus && leesmodus.id === b.dataset.wegG) sluitLees();
+    localStorage.setItem(GEDEELD_SLEUTEL, JSON.stringify(gedeeldLijst().filter((x) => x.id !== b.dataset.wegG)));
+    tekenGedeeldKaart();
+  }));
+  document.getElementById('importdeel').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0]; ev.target.value = '';
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!d || d.soort !== 'deel') { alert('Dit is geen deelbestand. Een eigen backup zet je terug via "Backup terugzetten".'); return; }
+      bewaarGedeeld(d, true);
+    } catch (e) { alert('Openen mislukt: ' + e.message); }
+  });
+}
+
+function openLees(id) {
+  const item = gedeeldLijst().find((x) => x.id === id);
+  if (!item) return;
+  slaNotitieNuOp();
+  leesmodus = item;
+  data = item.data;
+  if (!data.instellingen) data.instellingen = { middelen: [], redenen: [] };
+  try { localStorage.setItem(ACTIEF_SLEUTEL, id); } catch {}
+  document.body.classList.add('lees');
+  const balk = document.getElementById('leesbalk');
+  balk.hidden = false;
+  balk.innerHTML = `<span>👁 Leesmodus: <b>${escapeHtml(item.naam || 'gedeeld dagboek')}</b>, gegevens tot ${datumKort(item.tot)} ${item.tot.slice(0, 4)}</span><button type="button" id="leessluit">Sluiten</button>`;
+  document.getElementById('leessluit').addEventListener('click', sluitLees);
+  gekozenDatum = item.tot < vandaag() ? item.tot : vandaag();
+  periode = { id: 'alles', van: item.van, tot: item.tot };
+  toonView('stats');
+}
+
+function sluitLees() {
+  leesmodus = null;
+  data = eigenData;
+  try { localStorage.removeItem(ACTIEF_SLEUTEL); } catch {}
+  document.body.classList.remove('lees');
+  document.getElementById('leesbalk').hidden = true;
+  gekozenDatum = vandaag();
+  periode = { id: '30', van: plusDagen(vandaag(), -29), tot: vandaag() };
+  toonView('dag');
+}
+
 /* ------------------------------------------------------------------ */
 /* Start                                                              */
 /* ------------------------------------------------------------------ */
@@ -1665,6 +1827,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 tekenDag();
+try { const actief = localStorage.getItem(ACTIEF_SLEUTEL); if (actief) openLees(actief); } catch {}
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker niet geregistreerd', e));
