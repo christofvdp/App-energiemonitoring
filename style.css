@@ -331,3 +331,8 @@ input[type=email] { width: 100%; font: inherit; font-size: 16px; color: var(--te
 .voorwaarden p { font-size: 13px; color: var(--zacht); margin: 8px 0; }
 .plakhint { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--accent); font-size: 14px; }
 .stappen { padding-left: 22px; margin: 12px 0 0; display: grid; gap: 10px; } .stappen .knop, .stappen button { width: 100%; }
+.werkrij { flex-wrap: wrap; }
+.werkrij [data-werk] { padding: 8px 12px; }
+.werkrij [data-werk].aan { background: var(--tekst); color: var(--bg); border-color: var(--tekst); }
+body.lees .werkrij { display: none !important; }
+#werkkaart .wis { margin-top: 6px; }

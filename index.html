@@ -54,6 +54,21 @@
         <div id="medformulier"></div>
       </div>
 
+      <div class="kaart" id="werkkaart">
+        <div class="kop">
+          <div><h2 style="margin:0">Werk</h2><span class="klein">uren gewerkt (per half uur)</span></div>
+          <span class="waarde leeg" id="werkwaarde">niet ingevuld</span>
+        </div>
+        <div class="alcrij werkrij">
+          <button type="button" data-werk="0">Vrij</button>
+          <button type="button" data-werk="4">4 u</button>
+          <button type="button" data-werk="8">8 u</button>
+          <button type="button" class="rondje" id="werkmin" aria-label="Half uur minder">−</button>
+          <button type="button" class="rondje" id="werkplus" aria-label="Half uur meer">+</button>
+        </div>
+        <button type="button" class="wis" id="werkwis" hidden>Werkuren wissen</button>
+      </div>
+
       <div class="kaart" id="alcoholkaart">
         <div class="kop">
           <div><h2 style="margin:0">Alcohol</h2><span class="klein">eenheden (standaardglazen)</span></div>
