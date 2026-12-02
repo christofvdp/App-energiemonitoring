@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.17.0';
+const VERSIE = '0.17.1';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -2315,10 +2315,11 @@ async function maakRapport(opties, knopEl, statusEl) {
     const naam = `Energiedagboek ${p.van} tot ${p.tot}.pdf`;
     const bestand = new File([pdf.output('blob')], naam, { type: 'application/pdf' });
     r.classList.remove('render');
+    // Safari laat het deelmenu alleen openen direct na een tik. Het maken van de PDF duurt te lang,
+    // dus tonen we een knop waarmee de gebruiker zelf het deelmenu opent.
     if (navigator.canShare && navigator.canShare({ files: [bestand] })) {
-      zet('PDF klaar ✓. Kies "Bewaar in Bestanden", Mail of WhatsApp.');
-      try { await navigator.share({ files: [bestand], title: naam }); }
-      catch (e) { if (e.name !== 'AbortError') throw e; }
+      zet('PDF klaar ✓. Tik op de knop hieronder om ze te bewaren of te delen.');
+      toonPdfKnop(st, bestand, naam);
     } else {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(bestand); a.download = naam; document.body.appendChild(a); a.click(); a.remove();
@@ -2332,6 +2333,28 @@ async function maakRapport(opties, knopEl, statusEl) {
     r.classList.remove('render');
     knop.disabled = false;
   }
+}
+
+function toonPdfKnop(st, bestand, naam) {
+  if (!st) return;
+  const oud = st.parentElement.querySelector('.pdfdeel'); if (oud) oud.remove();
+  const vak = document.createElement('div');
+  vak.className = 'knoppen pdfdeel';
+  vak.innerHTML = '<button type="button" class="primair">📄 PDF delen of bewaren</button>';
+  st.after(vak);
+  vak.querySelector('button').addEventListener('click', async () => {
+    try {
+      await navigator.share({ files: [bestand], title: naam });
+      st.textContent = 'PDF gedeeld ✓';
+      vak.remove();
+    } catch (e) {
+      if (e.name === 'AbortError') return; // deelmenu gesloten zonder keuze: knop blijft staan
+      // laatste uitweg: de PDF openen, dan kan ze bewaard worden via het deel-icoon van de PDF-viewer
+      const url = URL.createObjectURL(bestand);
+      window.open(url, '_blank') || (location.href = url);
+      st.textContent = 'De PDF is geopend. Gebruik daar het deel-icoon om ze te bewaren.';
+    }
+  });
 }
 
 // Lange dagtabel opsplitsen in stukken die op een pagina passen (met herhaalde kolomtitels).
