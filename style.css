@@ -285,3 +285,13 @@ td { white-space: nowrap; } td:first-child { white-space: normal; }
 .bronlijst li { margin-bottom: 6px; }
 .bronlijst a { color: var(--accent); word-break: break-all; }
 td.cel { text-align: center; font-weight: 600; border: 1px solid var(--kaart); }
+.val { margin-top: 4px; font-size: 12px; }
+.val.neutraal { color: var(--zacht); font-style: italic; }
+details.val { border: 0; padding: 0; }
+details.val summary { font-weight: 500; font-size: 12px; color: #2e7d4f; }
+@media (prefers-color-scheme: dark) { details.val summary { color: #7fd1a0; } }
+.val blockquote { margin: 6px 0; padding: 6px 10px; border-left: 3px solid var(--lijn); background: var(--bg); border-radius: 0 8px 8px 0; font-size: 12px; }
+.artsvragen ol { padding-left: 20px; margin: 8px 0 0; }
+.artsvragen li { margin-bottom: 12px; font-size: 15px; }
+.artsvragen li .klein { margin-top: 2px; }
+#rapport .artsvragen li { font-size: 10pt; }

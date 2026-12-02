@@ -1,7 +1,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.4.0';
+const VERSIE = '0.5.0';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
 const DELEN = [
@@ -502,6 +502,7 @@ function tekenStats() {
       <p class="klein">sd = standaardafwijking: hoe sterk je scores schommelen.</p>
     </div>
 
+    <div id="artsvragen"></div>
     <div id="schemastats"></div>
     <div id="medstats"></div>
     <div id="alcstats"></div>
@@ -522,6 +523,7 @@ function tekenStats() {
   grafiekKalender(document.getElementById('g-kalender'), rijen);
   grafiekVerdeling(document.getElementById('g-verdeling'), perDeel);
   grafiekWeekdag(document.getElementById('g-weekdag'), ingevuld);
+  tekenArtsVragen(rijen);
   tekenSchemaStats(rijen);
   tekenMedStats(rijen, ingevuld);
   tekenAlcStats(rijen, ingevuld);
@@ -870,8 +872,14 @@ function maakPrompt() {
     metNotities ? '2. Zoek verbanden tussen wat ik in mijn notities schrijf (activiteiten, slaap, voeding, gebeurtenissen, stemming…) en mijn energiescores, ook met een vertraging van een dag.' : '2. Wijs op opvallende dagen of reeksen.',
     '3. Formuleer enkele voorzichtige hypotheses en geef aan hoe sterk het bewijs is (aantal dagen, mogelijke toeval of andere verklaringen).',
     '4. Stel concrete dingen voor die ik de komende weken kan noteren of uitproberen om die hypotheses te toetsen.',
-    'Wees eerlijk als de gegevens te beperkt zijn om iets te besluiten. Geef geen medische diagnose.',
+    '5. Sluit af met een lijst van 5 tot 8 goed geformuleerde vragen die ik aan mijn arts kan stellen. Maak ze concreet en op maat: verwijs met data en cijfers naar mijn gegevens, en waar relevant naar de achtergrondkennis. Zet bij elke vraag in één zin waarom ze belangrijk is. Formuleer ze zo dat mijn arts er gericht feedback op kan geven, want hij of zij kent mijn volledige medische situatie beter dan jij.',
+    'Wees eerlijk als de gegevens te beperkt zijn om iets te besluiten. Geef geen medische diagnose en geen doseeradvies.',
   ];
+  const appVragen = artsVragen(verzamel(p));
+  if (appVragen.length) {
+    kopregels.push('', 'De app stelde op basis van eenvoudige regels al deze vragen voor. Verbeter, schrap of vul ze aan waar nodig:');
+    appVragen.forEach((v) => kopregels.push(`- ${v.vraag}`));
+  }
   if (metAlc) kopregels.push('Ik noteer ook het aantal eenheden alcohol (standaardglazen) per dag; een lege waarde betekent niet ingevuld, 0 betekent geen alcohol.');
   if (schema.length) {
     kopregels.push('', 'Mijn vaste medicatie en dosiswijzigingen (datum: middel, dagdosis):');
@@ -1224,24 +1232,185 @@ function kennisHTML(fiches, open) {
   const delen = fiches.map((f) => `
     <details ${open ? 'open' : ''}><summary>${escapeHtml(f.naam)}</summary><ul>${f.punten.map((p) => {
       p.bronnen.forEach((b) => gebruikt.add(b));
-      return `<li>${p.soort === 'afleiding' ? '<span class="afl">afleiding</span>' : ''}${escapeHtml(p.tekst)} <span class="ref">[${p.bronnen.map((b) => bronLabel(b)).join('; ')}]</span></li>`;
+      return `<li>${p.soort === 'afleiding' ? '<span class="afl">afleiding</span>' : ''}${escapeHtml(p.tekst)} <span class="ref">[${p.bronnen.map((b) => bronLabel(b)).join('; ')}]</span>${validatieHTML(p)}</li>`;
     }).join('')}</ul></details>`).join('');
   return `${delen}
     <h3 class="subkop">Bronnen</h3>
     <ol class="bronlijst">${[...gebruikt].map((b) => `<li>${escapeHtml(KENNIS.bronnen[b].apa)} <a href="https://doi.org/${KENNIS.bronnen[b].doi}" target="_blank" rel="noopener">https://doi.org/${KENNIS.bronnen[b].doi}</a></li>`).join('')}</ol>
     <p class="klein">${escapeHtml(KENNIS.disclaimer)} "Afleiding" betekent dat het punt een redenering is op basis van de bronnen, geen letterlijke bevinding.</p>`;
 }
+function validatieHTML(p) {
+  if (p.soort === 'afleiding') return '<div class="val neutraal">Redenering op basis van de gevalideerde punten hierboven, niet rechtstreeks in de bron.</div>';
+  if (!p.citaten) return '';
+  const steun = p.citaten.filter((c) => c.via !== 'scite-tegenspraak');
+  const tegen = p.citaten.filter((c) => c.via === 'scite-tegenspraak');
+  const blok = (c) => `<blockquote>“${escapeHtml(c.tekst)}”<br><span class="ref">${escapeHtml(bronVanDoi(c.doi))} · ${c.via === 'pubmed' ? 'letterlijk in PubMed-samenvatting' : c.via === 'scite' ? 'gevonden door Scite' : 'tegenspraak gemeld door Scite'}</span></blockquote>`;
+  return `<details class="val"><summary>✓ Gevalideerd${steun.some((c) => c.via === 'scite') ? ' met Scite' : ' via PubMed'}${tegen.length ? ' · ⚠ tegenspraak' : ''}</summary>${steun.map(blok).join('')}${tegen.map(blok).join('')}</details>`;
+}
+function bronVanDoi(doi) {
+  const k = Object.keys(KENNIS.bronnen).find((x) => KENNIS.bronnen[x].doi.toLowerCase() === doi.toLowerCase());
+  return k ? bronLabel(k) : doi;
+}
 function bronLabel(b) {
   const apa = KENNIS.bronnen[b].apa;
   const jaar = (apa.match(/\((\d{4})\)/) || [])[1] || '';
   const auteur = apa.startsWith('The ') ? 'Addiction' : apa.split(',')[0];
+  const twee = (apa.match(/^([^,]+), [A-Z.\- ]+, & ([^,]+),/) || []);
+  if (twee.length && !apa.includes('et al.') && apa.split('&')[0].split('.,').length <= 2) return `${twee[1]} & ${twee[2]}, ${jaar}`;
   return `${auteur}${apa.includes(' et al.') || apa.includes(', &') ? ' e.a.' : ''}, ${jaar}`;
 }
 function tekenKennis() {
   document.getElementById('kenniskaart').innerHTML = `
     <h2>Kennisfiches medicatie en alcohol</h2>
-    <p class="klein" style="margin-top:0">Samengevat uit wetenschappelijke literatuur (gecontroleerd via PubMed en Scite). Deze fiches gaan ook mee in de AI-tekst en kunnen in het PDF-rapport.</p>
+    <p class="klein" style="margin-top:0">Samengevat uit wetenschappelijke literatuur. Deze fiches gaan ook mee in de AI-tekst en kunnen in het PDF-rapport. Tik bij een punt op ✓ om het letterlijke citaat uit de bron te zien.</p>
+    <p class="klein"><b>Validatie (${datumKort(KENNIS.validatie.datum)} ${KENNIS.validatie.datum.slice(0, 4)}):</b> ${escapeHtml(KENNIS.validatie.methode)}</p>
     <div class="kennis">${kennisHTML(KENNIS.stoffen, false)}</div>`;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* VRAGEN VOOR DE ARTS (regelgebaseerd, uit de eigen gegevens)        */
+/* ------------------------------------------------------------------ */
+const isBenzo = (naam) => KENNIS.stoffen.find((x) => x.id === 'benzo').aliassen.some((a) => String(naam).toLowerCase().includes(a));
+const isTrazodon = (naam) => KENNIS.stoffen.find((x) => x.id === 'trazodon').aliassen.some((a) => String(naam).toLowerCase().includes(a));
+function gemDag(datums) {
+  const xs = datums.map((d) => data.dagen[d]).filter((e) => e && dagGemiddelde(e) != null).map(dagGemiddelde);
+  return { g: gem(xs), n: xs.length };
+}
+const dk = (d) => `${datumKort(d)} ${ontleed(d).getFullYear()}`;
+
+function artsVragen(rijen) {
+  if (!rijen.length) return [];
+  const vragen = [];
+  const van = rijen[0].datum, tot = rijen[rijen.length - 1].datum;
+  const ingevuld = rijen.filter((r) => r.gem != null);
+  const schema = schemaLijst();
+
+  // 1. Dosiswijzigingen in (of kort voor) de periode
+  const wijzigingen = schema.filter((w) => w.datum >= plusDagen(van, -28) && w.datum <= tot);
+  let verlaagd = false;
+  wijzigingen.forEach((w) => {
+    const vorig = vorigeDosis(w);
+    if (vorig == null) return;
+    const voor = gemDag(dagenTussen(plusDagen(w.datum, -7), plusDagen(w.datum, -1)));
+    const vroeg = gemDag(dagenTussen(w.datum, plusDagen(w.datum, 6)));
+    const laat = gemDag(dagenTussen(plusDagen(w.datum, 7), plusDagen(w.datum, 27)));
+    if (voor.g == null || (vroeg.g == null && laat.g == null)) return;
+    const pct = vorig ? pctTekst(vorig, w.dosis) : '';
+    if (w.dosis < vorig) {
+      verlaagd = true;
+      const daling = laat.g != null && voor.g - laat.g >= 1;
+      vragen.push({
+        prio: daling ? 1 : 3,
+        vraag: daling
+          ? `Na de verlaging van ${w.middel} van ${fmtGetal(vorig)} naar ${fmtGetal(w.dosis)} ${w.eenheid} (${pct}) op ${dk(w.datum)} daalde mijn gemiddelde energie van ${fmt(voor.g)} in de week ervoor naar ${fmt(laat.g)} in week 2 tot 4${vroeg.g != null ? `, terwijl de eerste week nog ${fmt(vroeg.g)} was` : ''}. Kan dit vertraagde verloop passen bij ontwenning? En wat betekent dat voor de grootte en het tempo van mijn volgende stap?`
+          : `Na de verlaging van ${w.middel} van ${fmtGetal(vorig)} naar ${fmtGetal(w.dosis)} ${w.eenheid} (${pct}) op ${dk(w.datum)} bleef mijn energie ongeveer gelijk (${fmt(voor.g)} ervoor, ${fmt(laat.g ?? vroeg.g)} erna). Is dit een signaal dat ik het afbouwtempo kan aanhouden?`,
+        waarom: 'Richtlijnen raden aan het afbouwtempo af te stemmen op je reactie (Brunner e.a., 2025; Horowitz e.a., 2026).',
+      });
+    } else if (w.dosis > vorig) {
+      vragen.push({
+        prio: 2,
+        vraag: `Op ${dk(w.datum)} ging ${w.middel} terug omhoog van ${fmtGetal(vorig)} naar ${fmtGetal(w.dosis)} ${w.eenheid}. Mijn energie was ${fmt(voor.g)} de week ervoor en ${fmt(laat.g ?? vroeg.g)} in de weken erna. Hoe plannen we een volgende afbouwpoging, en wat doen we dan anders?`,
+        waarom: 'Een eerdere moeilijke afbouwpoging is nuttige informatie voor het volgende schema.',
+      });
+    }
+  });
+  if (verlaagd) {
+    vragen.push({
+      prio: 4,
+      vraag: 'Mijn afbouwstappen zijn tot nu toe vaste stappen in mg. Is voor mij een proportionele ("hyperbole") afbouw zinvol, met kleinere stappen naarmate de dosis lager wordt? En is een vloeibare vorm of een bereiding op maat nodig voor kleine doses?',
+      waarom: 'Bij lagere doses wegen gelijke stappen in mg farmacologisch zwaarder door (Horowitz e.a., 2026).',
+    });
+  }
+
+  // 2. Benzodiazepine "indien nodig" naast een vast benzodiazepine-schema
+  const prn = rijen.flatMap((r) => r.med.filter((m) => isBenzo(m.naam)).map((m) => ({ ...m, datum: r.datum })));
+  if (prn.length) {
+    const weken = Math.max(1, rijen.length / 7);
+    const metPrn = new Set(prn.map((m) => m.datum));
+    const dagNa = ingevuld.filter((r) => metPrn.has(plusDagen(r.datum, -1)));
+    const zonder = ingevuld.filter((r) => !metPrn.has(r.datum) && !metPrn.has(plusDagen(r.datum, -1)));
+    const vastBenzo = [...new Set(schema.filter((w) => isBenzo(w.middel)).map((w) => w.middel))];
+    const namen = [...new Set(prn.map((m) => m.naam))].join(', ');
+    vragen.push({
+      prio: 2,
+      vraag: `Ik nam in deze periode ${prn.length} keer ${namen} indien nodig (gemiddeld ${fmt(prn.length / weken)} keer per week)${vastBenzo.length ? `, naast ${vastBenzo.join(', ')} als vaste medicatie` : ''}. ${dagNa.length >= 3 && zonder.length >= 3 ? `De dag erna was mijn energie gemiddeld ${fmt(gem(dagNa.map((r) => r.gem)))}, tegenover ${fmt(gem(zonder.map((r) => r.gem)))} op andere dagen. ` : ''}Hoe kijk je naar deze frequentie in het licht van mijn afbouw, en zijn er alternatieven voor die momenten?`,
+      waarom: 'Lorazepam is kortwerkend; kortwerkende middelen geven heviger ontwenningsklachten (Addiction, 1994; Lebin e.a., 2026).',
+    });
+  }
+
+  // 3. Alcohol in combinatie met sederende medicatie
+  const alc = rijen.filter((r) => r.alc != null);
+  const drink = alc.filter((r) => r.alc > 0);
+  const sederend = schema.some((w) => (isBenzo(w.middel) || isTrazodon(w.middel)) && w.dosis > 0) || prn.length > 0;
+  if (drink.length && sederend) {
+    const perDatum = Object.fromEntries(rijen.map((r) => [r.datum, r]));
+    const naVeel = ingevuld.filter((r) => { const v = perDatum[plusDagen(r.datum, -1)]; return v && v.alc != null && v.alc >= 3; });
+    const naGeen = ingevuld.filter((r) => { const v = perDatum[plusDagen(r.datum, -1)]; return v && v.alc === 0; });
+    vragen.push({
+      prio: 2,
+      vraag: `Ik dronk op ${drink.length} ${drink.length === 1 ? 'dag' : 'dagen'} alcohol (gemiddeld ${fmt(gem(drink.map((r) => r.alc)))} eenheden per drinkdag) terwijl ik sederende medicatie neem. ${naVeel.length >= 2 && naGeen.length >= 3 ? `Na een dag met 3 of meer eenheden was mijn energie gemiddeld ${fmt(gem(naVeel.map((r) => r.gem)))}, na een dag zonder ${fmt(gem(naGeen.map((r) => r.gem)))}. ` : ''}Hoeveel alcohol is voor mij verantwoord in combinatie met deze medicatie en tijdens het afbouwen?`,
+      waarom: 'Bijwerkingen van kalmerings- en slaapmiddelen nemen toe in combinatie met alcohol (Roehrs & Roth, 2012).',
+    });
+  }
+
+  // 4. Trend: laatste 30 dagen tegenover de 60 dagen ervoor
+  if (ingevuld.length >= 45) {
+    const recent = gemDag(dagenTussen(plusDagen(tot, -29), tot));
+    const ervoor = gemDag(dagenTussen(plusDagen(tot, -89), plusDagen(tot, -30)));
+    if (recent.n >= 15 && ervoor.n >= 30 && Math.abs(recent.g - ervoor.g) >= 1) {
+      vragen.push({
+        prio: 3,
+        vraag: `Mijn energie was de laatste 30 dagen gemiddeld ${fmt(recent.g)}, tegenover ${fmt(ervoor.g)} in de twee maanden ervoor (een ${recent.g < ervoor.g ? 'daling' : 'stijging'}). Wat kan deze verandering verklaren, en moet er iets bijkomend bekeken worden?`,
+        waarom: 'Een duidelijke verschuiving over weken is relevanter dan schommelingen van dag tot dag.',
+      });
+    }
+  }
+
+  // 5. Structureel laagste dagdeel (mogelijk verband met tijdstip van inname)
+  const perDeel = DELEN.map((d) => ({ d, g: gem(rijen.map((r) => r[d.key]).filter((v) => v != null)) })).filter((x) => x.g != null);
+  if (perDeel.length === 3 && ingevuld.length >= 14) {
+    const sorted = [...perDeel].sort((a, b) => a.g - b.g);
+    if (sorted[1].g - sorted[0].g >= 1.5) {
+      vragen.push({
+        prio: 4,
+        vraag: `Mijn energie is structureel het laagst in de ${sorted[0].d.label.toLowerCase()} (gemiddeld ${fmt(sorted[0].g)}, tegenover ${fmt(sorted[2].g)} in de ${sorted[2].d.label.toLowerCase()}). Kan dit samenhangen met het tijdstip waarop ik mijn medicatie neem, en is een ander innametijdstip het bespreken waard?`,
+        waarom: 'Sedatie is de meest gemelde bijwerking van trazodon en benzodiazepines (Fagiolini e.a., 2012; Roehrs & Roth, 2012).',
+      });
+    }
+  }
+
+  // 6. Algemeen laag niveau
+  if (ingevuld.length >= 14) {
+    const g = gem(ingevuld.map((r) => r.gem));
+    if (g < 8) {
+      vragen.push({
+        prio: 5,
+        vraag: `Mijn gemiddelde energie over deze periode is ${fmt(g)} op 24, meestal in het ${({ zwart: 'zwarte', rood: 'rode', oranje: 'oranje', lichtblauw: 'lichtblauwe', lichtgroen: 'lichtgroene', donkergroen: 'donkergroene' })[blokVan(Math.round(g)).naam]} blok. Zijn er naast de medicatie andere oorzaken die we moeten nagaan of opvolgen, zoals slaap, stemming of lichamelijke oorzaken?`,
+        waarom: 'Weinig energie kan bij ontwenning horen (Huff e.a., 2023), maar andere oorzaken horen ook bekeken te worden.',
+      });
+    }
+  }
+  return vragen.sort((a, b) => a.prio - b.prio).slice(0, 7);
+}
+
+function tekenArtsVragen(rijen, el = document.getElementById('artsvragen'), rapport = false) {
+  const vragen = artsVragen(rijen);
+  if (!vragen.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `
+    <div class="kaart artsvragen">
+      <h2>Vragen voor je arts</h2>
+      <p class="klein" style="margin-top:0">Voorgesteld op basis van je gegevens in deze periode. Je arts kent je volledige situatie en kan hier gericht op ingaan. Voor een rijkere lijst: laat Claude ze verfijnen via het tabblad AI.</p>
+      <ol>${vragen.map((v) => `<li>${escapeHtml(v.vraag)}<div class="klein">${escapeHtml(v.waarom)}</div></li>`).join('')}</ol>
+      ${rapport ? '' : '<div class="knoppen"><button type="button" id="vragenkopie">Kopieer de vragen</button></div><p class="status" id="vragenstatus"></p>'}
+    </div>`;
+  if (rapport) return;
+  document.getElementById('vragenkopie').addEventListener('click', async () => {
+    const p = berekenPeriode();
+    const tekst = `Vragen voor mijn arts (energiedagboek ${p.van} tot ${p.tot}):\n\n` + vragen.map((v, i) => `${i + 1}. ${v.vraag}`).join('\n\n');
+    try { await navigator.clipboard.writeText(tekst); document.getElementById('vragenstatus').textContent = 'Gekopieerd ✓. Plak ze in Notities of een bericht.'; }
+    catch { document.getElementById('vragenstatus').textContent = 'Kopiëren lukte niet.'; }
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1251,6 +1420,7 @@ const RAPPORT_ONDERDELEN = [
   ['samenvatting', 'Samenvatting en cijfers'],
   ['grafieken', 'Grafieken'],
   ['medicatie', 'Medicatie'],
+  ['vragen', 'Vragen voor mijn arts'],
   ['schema', 'Vaste medicatie en dosiswijzigingen'],
   ['alcohol', 'Alcohol'],
   ['kennis', 'Farmacologische achtergrond en bronnen'],
@@ -1261,7 +1431,7 @@ let rapportOpen = false;
 function rapportOpties() {
   const inst = instellingen();
   if (!inst.rapport) inst.rapport = { samenvatting: true, grafieken: true, medicatie: true, dagen: true, notities: false };
-  ['schema', 'alcohol', 'kennis'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
+  ['schema', 'alcohol', 'kennis', 'vragen'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
   return inst.rapport;
 }
 
@@ -1325,6 +1495,7 @@ function bouwRapport() {
     <section class="rsectie grafiek"><h2>Tijd per kleurblok</h2><div id="r-verdeling"></div></section>
     <section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
       <p class="rklein">Per dag van boven naar onder: voormiddag, namiddag, avond. Wit bolletje: medicatie genomen.</p></section>` : ''}
+    ${o.vragen ? '<div id="r-vragen"></div>' : ''}
     ${o.schema ? '<div id="r-schema"></div>' : ''}
     ${o.medicatie ? '<div id="r-med"></div>' : ''}
     ${o.alcohol ? '<div id="r-alc"></div>' : ''}
@@ -1350,12 +1521,13 @@ function bouwRapport() {
   }
   if (o.medicatie) tekenMedStats(rijen, ingevuld, document.getElementById('r-med'));
   if (o.schema) tekenSchemaStats(rijen, document.getElementById('r-schema'));
+  if (o.vragen) tekenArtsVragen(rijen, document.getElementById('r-vragen'), true);
   if (o.alcohol) tekenAlcStats(rijen, ingevuld, document.getElementById('r-alc'));
   if (o.kennis) {
     const namen = [...schemaLijst().map((w) => w.middel), ...rijen.flatMap((x) => x.med.map((m) => m.naam))];
     document.getElementById('r-kennis').innerHTML = `<section class="rsectie-los kennis"><h2>Farmacologische achtergrond</h2>${kennisHTML(relevanteKennis(namen, rijen.some((x) => x.alc != null)), true)}</section>`;
   }
-  r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart').forEach((k) => { k.className = 'rsectie'; });
+  r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-vragen .kaart').forEach((k) => { k.className = 'rsectie'; });
 }
 
 function maakRapport() {
