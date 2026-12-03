@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.17.1';
+const VERSIE = '0.18.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -441,6 +441,7 @@ function verzamel(p) {
 /* STATISTIEK-scherm                                                  */
 /* ------------------------------------------------------------------ */
 let reeksKeuze = 'gem';
+let toonAnalyse = false; // statistische analyse pas tonen na een tik
 let zoekwoord = '';
 
 function tekenStats() {
@@ -463,10 +464,6 @@ function tekenStats() {
   const tegel = (lbl, v) => `<div class="tegel"><div class="lbl">${lbl}</div><div class="getal">${v != null ? `<span class="stip" style="background:${kleurVan(Math.round(v))}"></span>` : ''}${fmt(v)}</div></div>`;
 
   el.innerHTML = `
-    <div class="kaart" id="rapportkaart"></div>
-
-    <div class="kaart" id="verbandkaart"></div>
-
     <div class="kaart">
       <h2>Samenvatting</h2>
       <div class="tegels">
@@ -487,6 +484,15 @@ function tekenStats() {
       <div id="concl-trend"></div>
     </div>
 
+    <div class="kaart" id="rapportkaart"></div>
+
+    <div class="analyseknoppen">
+      <button type="button" id="analyse-toggle" class="${toonAnalyse ? '' : 'primair'}">${toonAnalyse ? '▴ Statistische analyse verbergen' : '📊 Statistische analyse tonen'}</button>
+      ${toonAnalyse ? `<button type="button" id="interp-toggle">${interpretatieOpen ? '▴ Alle interpretaties sluiten' : '🔎 Alle interpretaties openen'}</button>` : ''}
+    </div>
+
+    ${toonAnalyse ? `
+    <div id="analyse">
     <div class="kaart">
       <h2>Kalender</h2>
       <div class="grafiek" id="g-kalender"></div>
@@ -518,6 +524,7 @@ function tekenStats() {
     </div>
 
     <div id="artsvragen"></div>
+    <div class="kaart" id="verbandkaart"></div>
     <div id="schemastats"></div>
     <div id="medstats"></div>
     <div id="slaapstats"></div>
@@ -532,23 +539,32 @@ function tekenStats() {
         <input type="search" id="zoekwoord" placeholder="bv. sport, slecht geslapen, koffie" value="${zoekwoord.replace(/"/g, '&quot;')}">
       </label>
       <div class="zoekres" id="zoekresultaat"></div>
-    </div>`;
+    </div>
+    </div>` : ''}`;
 
   el.querySelectorAll('#reekschips button').forEach((b) => b.addEventListener('click', () => { reeksKeuze = b.dataset.r; tekenStats(); }));
   document.getElementById('g-verloop').innerHTML = '';
   grafiekVerloop(document.getElementById('g-verloop'), rijen, reeksKeuze);
+  document.getElementById('concl-trend').innerHTML = conclusieTrend(rijen.map((r) => (reeksKeuze === 'gem' ? r.gem : r[reeksKeuze])));
+  tekenRapportKaart();
+  document.getElementById('analyse-toggle').addEventListener('click', () => { toonAnalyse = !toonAnalyse; tekenStats(); if (toonAnalyse) document.querySelector('.analyseknoppen').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  const it = document.getElementById('interp-toggle');
+  if (it) it.addEventListener('click', () => {
+    interpretatieOpen = !interpretatieOpen;
+    document.querySelectorAll('#statsinhoud details.conclusie').forEach((d) => { d.open = interpretatieOpen; });
+    it.textContent = interpretatieOpen ? '▴ Alle interpretaties sluiten' : '🔎 Alle interpretaties openen';
+  });
+  if (!toonAnalyse) return; // de zware analyses alleen berekenen als ze getoond worden
   grafiekKalender(document.getElementById('g-kalender'), rijen);
   grafiekVerdeling(document.getElementById('g-verdeling'), perDeel);
   grafiekWeekdag(document.getElementById('g-weekdag'), ingevuld);
   tekenArtsVragen(rijen);
   document.getElementById('concl-weekdag').innerHTML = conclusieVergelijking({ titel: 'Conclusie: weekend tegenover weekdagen', wat: 'je energie (daggemiddelde)', labelA: 'in het weekend', labelB: 'op weekdagen', a: ingevuld.filter((r) => weekdagIdx(r.datum) >= 5).map((r) => r.gem), b: ingevuld.filter((r) => weekdagIdx(r.datum) < 5).map((r) => r.gem), valkuilen: ['derde'] });
-  document.getElementById('concl-trend').innerHTML = conclusieTrend(rijen.map((r) => (reeksKeuze === 'gem' ? r.gem : r[reeksKeuze])));
   tekenSchemaStats(rijen);
   tekenMedStats(rijen, ingevuld);
   tekenSlaapStats(rijen, ingevuld);
   tekenAlcStats(rijen, ingevuld);
   tekenWerkStats(rijen, ingevuld);
-  tekenRapportKaart();
   tekenVerbanden(rijen);
   tekenWoorden(ingevuld);
   const zoek = document.getElementById('zoekwoord');
@@ -2274,6 +2290,7 @@ async function maakRapport(opties, knopEl, statusEl) {
     bouwRapport(opties || rapportOpties());
     r.classList.add('render');
     splitsDagTabel(r);
+    r.querySelectorAll('details').forEach((d) => { d.open = true; }); // interpretaties volledig in de PDF
     await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
     zetSvgStijlenVast(r);
 

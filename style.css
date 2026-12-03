@@ -371,3 +371,17 @@ body.lees #slaapkaart .slaaprij button:not(.aan) { opacity: .35; }
 .vb-extra { margin: 8px 0; }
 .vb-extra summary { font-size: 14px; }
 #rapport .conclusie { break-inside: avoid; }
+/* ---------- rustiger statistiekscherm ---------- */
+.analyseknoppen { display: grid; gap: 8px; margin: 16px 0 4px; }
+.analyseknoppen button { width: 100%; min-height: 48px; }
+details.conclusie { padding: 0; border-left: 0; background: none; margin-top: 12px; }
+details.conclusie > summary.conclusie-knop { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: 12px; color: var(--accent); font-size: 14px; font-weight: 600; }
+details.conclusie > summary.conclusie-knop::-webkit-details-marker { display: none; }
+details.conclusie > summary.conclusie-knop::after { content: '▾'; font-size: 12px; }
+details.conclusie[open] > summary.conclusie-knop::after { content: '▴'; }
+details.conclusie[open] > summary.conclusie-knop { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+details.conclusie[open] { background: var(--bg); border-radius: 12px; }
+details.conclusie[open] > *:not(summary) { margin-left: 14px; margin-right: 14px; }
+details.conclusie[open] > :last-child { padding-bottom: 12px; }
+details.conclusie .conclusie-kop { margin-top: 10px; }
+#rapport details.conclusie > summary { display: none; }

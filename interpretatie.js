@@ -79,14 +79,17 @@ const VALKUILEN = {
 };
 
 /* ---------- weergave van een conclusie ---------- */
+let interpretatieOpen = false; // interpretaties standaard dichtgeklapt achter een knop
 function conclusieHTML({ titel = 'Conclusie', kern, punten = [], valkuilen = [] }) {
   const uniek = [...new Set(valkuilen)].filter((k) => VALKUILEN[k]);
-  return `<div class="conclusie">
-    <div class="conclusie-kop">🔎 ${escapeHtml(titel)}</div>
+  const onderwerp = titel.replace(/^Conclusie(:| over)?\s*/i, '');
+  return `<details class="conclusie"${interpretatieOpen ? ' open' : ''}>
+    <summary class="conclusie-knop">🔎 Interpretatie${onderwerp ? ': ' + escapeHtml(onderwerp) : ''}</summary>
+    <div class="conclusie-kop">${escapeHtml(titel)}</div>
     <p class="conclusie-kern">${kern}</p>
     ${punten.length ? `<ul class="conclusie-punten">${punten.map((p) => `<li>${p}</li>`).join('')}</ul>` : ''}
     ${uniek.length ? `<details class="conclusie-valkuilen" open><summary>⚠ Valkuilen bij de interpretatie</summary><ul>${uniek.map((k) => `<li><b>${VALKUILEN[k][0]}.</b> ${VALKUILEN[k][1]}</li>`).join('')}</ul></details>` : ''}
-  </div>`;
+  </details>`;
 }
 
 // Conclusie bij een vergelijking van twee groepen dagen (bv. met/zonder alcohol)
