@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.18.0';
+const VERSIE = '0.19.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -206,6 +206,7 @@ function tekenDag() {
   elNotitie.readOnly = !!leesmodus;
   elOpgeslagen.textContent = '';
   medFormOpen = false;
+  tekenTeller();
   tekenMed();
   tekenAlcohol();
   tekenWerk();
@@ -278,7 +279,7 @@ function tekenMed() {
   elLijst.querySelectorAll('.wegknop').forEach((b) => b.addEventListener('click', () => {
     if (!confirm('Deze inname verwijderen?')) return;
     const nieuw = [...lijst]; nieuw.splice(Number(b.dataset.i), 1);
-    zetDag(gekozenDatum, { medicatie: nieuw }); tekenMed(); tekenMini();
+    zetDag(gekozenDatum, { medicatie: nieuw }); tekenMed(); tekenMini(); tekenTeller();
   }));
 
   if (!middelen.length) {
@@ -322,7 +323,7 @@ function tekenMed() {
     if (ruw !== '' && (Number.isNaN(dosis) || dosis < 0)) { alert('Vul een geldige hoeveelheid in, bv. 500 of 0,5.'); return; }
     const item = { middelId: gekozen.id, naam: gekozen.naam, eenheid: gekozen.eenheid || '', hoeveelheid: dosis, reden: medKeuze.reden, toelichting: document.getElementById('medtoelichting').value.trim() };
     zetDag(gekozenDatum, { medicatie: [...(dag(gekozenDatum).medicatie || []), item] });
-    medFormOpen = false; tekenMed(); tekenMini();
+    medFormOpen = false; tekenMed(); tekenMini(); tekenTeller();
   });
 }
 
@@ -1260,6 +1261,75 @@ function tekenSlaapStats(rijen, ingevuld, el = document.getElementById('slaapsta
       <table><thead><tr><th>Vorige dag</th><th>nachten</th><th>gem. slaap</th></tr></thead>
         <tbody>${naAlc.length ? rij('alcohol', naAlc) + rij('geen alcohol', naGeenAlc) : ''}${naMed.length ? rij('medicatie indien nodig', naMed) + rij('geen medicatie indien nodig', naGeenMed) : ''}${naLang.length ? rij('8 u of meer werk', naLang) + rij('vrije dag', naVrij) : ''}</tbody></table>` : ''}
     </div>`;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* TELLER: DAGEN ZONDER NOODMEDICATIE (+ confetti per 5 dagen)        */
+/* ------------------------------------------------------------------ */
+const dagVerschil = (van, tot) => Math.round((ontleed(tot) - ontleed(van)) / 86400000);
+function tellerStand() {
+  const t = vandaag();
+  const metNood = Object.keys(data.dagen).filter((d) => d <= t && (data.dagen[d].medicatie || []).length).sort();
+  if (metNood.length) {
+    const laatste = metNood[metNood.length - 1];
+    return { n: dagVerschil(laatste, t), laatste, middelen: [...new Set(data.dagen[laatste].medicatie.map((m) => m.naam))] };
+  }
+  const eerste = Object.keys(data.dagen).filter((d) => d <= t).sort()[0];
+  return { n: eerste ? dagVerschil(eerste, t) : 0, laatste: null, sinds: eerste };
+}
+const isMijlpaal = (n) => n > 0 && n % 5 === 0;
+
+function tekenTeller() {
+  const el = document.getElementById('tellerkaart');
+  if (!el) return;
+  if (leesmodus) { el.hidden = true; return; }
+  el.hidden = false;
+  const { n, laatste, middelen, sinds } = tellerStand();
+  const feest = isMijlpaal(n);
+  el.classList.toggle('feest', feest);
+  el.innerHTML = `
+    <div class="teller-getal">${n}</div>
+    <div class="teller-tekst">
+      <div class="teller-titel">${n === 1 ? 'dag' : 'dagen'} zonder noodmedicatie</div>
+      <div class="klein" style="margin:2px 0 0">${laatste
+        ? (n === 0 ? `Vandaag genomen (${escapeHtml(middelen.join(', '))}). Morgen begint de teller opnieuw.` : `Laatste inname: ${datumKort(laatste)} (${escapeHtml(middelen.join(', '))})`)
+        : (sinds ? `Nog geen noodmedicatie genoteerd sinds ${datumKort(sinds)} ${sinds.slice(0, 4)}` : 'Nog geen gegevens')}</div>
+      ${feest ? `<div class="teller-mijlpaal">🎉 ${n} dagen! Mooi zo, hou vol.</div>` : n > 0 ? `<div class="klein" style="margin:2px 0 0">Nog ${5 - (n % 5)} ${5 - (n % 5) === 1 ? 'dag' : 'dagen'} tot ${n + 5 - (n % 5)} 🎯</div>` : ''}
+    </div>`;
+}
+
+// Confetti rond de teller bij elke 5 dagen, telkens als de app geopend wordt
+function vierMijlpaal() {
+  if (leesmodus || huidigeView !== 'dag') return;
+  tekenTeller();
+  const { n } = tellerStand();
+  if (!isMijlpaal(n)) return;
+  const el = document.getElementById('tellerkaart');
+  if (!el || el.hidden) return;
+  el.classList.remove('wip'); void el.offsetWidth; el.classList.add('wip');
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!el.animate) return;
+  const laag = document.createElement('div');
+  laag.className = 'confetti';
+  el.appendChild(laag);
+  const kleuren = ['#f28c18', '#8ecae6', '#98d9a8', '#1b7a3e', '#d62828', '#2f5d8a', '#f2c94c'];
+  const b = el.getBoundingClientRect();
+  const cx = 44, cy = b.height / 2; // vanuit het getal
+  for (let i = 0; i < 46; i++) {
+    const s = document.createElement('i');
+    const grootte = 5 + Math.random() * 5;
+    s.style.cssText = `left:${cx}px;top:${cy}px;width:${grootte}px;height:${grootte * (Math.random() < 0.5 ? 0.45 : 1)}px;background:${kleuren[i % kleuren.length]};border-radius:${Math.random() < 0.3 ? '50%' : '2px'}`;
+    laag.appendChild(s);
+    const hoek = Math.random() * Math.PI * 2, afstand = 40 + Math.random() * Math.max(80, b.width * 0.45);
+    const dx = Math.cos(hoek) * afstand, dy = Math.sin(hoek) * afstand * 0.6 - 20;
+    s.animate([
+      { transform: 'translate(-50%, -50%) rotate(0deg) scale(1)', opacity: 1 },
+      { transform: `translate(calc(-50% + ${dx * 0.7}px), calc(-50% + ${dy * 0.7 - 15}px)) rotate(${Math.random() * 360}deg) scale(1)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 35}px)) rotate(${Math.random() * 720}deg) scale(0.6)`, opacity: 0 },
+    ], { duration: 1300 + Math.random() * 700, easing: 'cubic-bezier(.2,.7,.3,1)', delay: Math.random() * 120, fill: 'forwards' });
+  }
+  setTimeout(() => laag.remove(), 2400);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2716,6 +2786,7 @@ function openLees(id) {
   if (!data.instellingen) data.instellingen = { middelen: [], redenen: [] };
   try { localStorage.setItem(ACTIEF_SLEUTEL, id); } catch {}
   document.body.classList.add('lees');
+  const tk = document.getElementById('tellerkaart'); if (tk) tk.hidden = true;
   const balk = document.getElementById('leesbalk');
   balk.hidden = false;
   balk.innerHTML = `<span>👁 Leesmodus: <b>${escapeHtml(item.naam || 'gedeeld dagboek')}</b>, gegevens tot ${datumKort(item.tot)} ${item.tot.slice(0, 4)}</span><button type="button" id="leessluit">Sluiten</button>`;
@@ -2747,9 +2818,11 @@ document.addEventListener('visibilitychange', () => {
     laatsteVandaag = vandaag();
     if (huidigeView === 'dag') tekenDag();
   }
+  if (!document.hidden) vierMijlpaal(); // telkens als de app (opnieuw) geopend wordt
 });
 
 tekenDag();
+setTimeout(vierMijlpaal, 400);
 try { const actief = localStorage.getItem(ACTIEF_SLEUTEL); if (actief) openLees(actief); } catch {}
 verwerkDeelLink();
 window.addEventListener('hashchange', verwerkDeelLink);

@@ -385,3 +385,18 @@ details.conclusie[open] > *:not(summary) { margin-left: 14px; margin-right: 14px
 details.conclusie[open] > :last-child { padding-bottom: 12px; }
 details.conclusie .conclusie-kop { margin-top: 10px; }
 #rapport details.conclusie > summary { display: none; }
+
+/* ---------- teller dagen zonder noodmedicatie ---------- */
+.teller { position: relative; display: flex; align-items: center; gap: 14px; overflow: visible; }
+.teller[hidden] { display: none; }
+.teller-getal { min-width: 72px; height: 72px; padding: 0 10px; border-radius: 20px; display: flex; align-items: center; justify-content: center; font-size: 38px; font-weight: 800; font-variant-numeric: tabular-nums; background: var(--bg); color: var(--accent); border: 2px solid var(--accent); flex: none; }
+.teller-titel { font-weight: 700; font-size: 16px; }
+.teller-mijlpaal { margin-top: 4px; font-weight: 700; color: #1b7a3e; font-size: 14px; }
+@media (prefers-color-scheme: dark) { .teller-mijlpaal { color: #98d9a8; } }
+.teller.feest { border-color: #f28c18; background: linear-gradient(135deg, var(--kaart), rgba(242, 140, 24, .12)); }
+.teller.feest .teller-getal { background: linear-gradient(135deg, #f2c94c, #f28c18); color: #1c1c1e; border-color: transparent; }
+.teller.wip .teller-getal { animation: wip .7s cubic-bezier(.3,1.6,.5,1); }
+@keyframes wip { 0% { transform: scale(.7); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+.confetti { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 3; }
+.confetti i { position: absolute; display: block; }
+@media (prefers-reduced-motion: reduce) { .teller.wip .teller-getal { animation: none; } }
