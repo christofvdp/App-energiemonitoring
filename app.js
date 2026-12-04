@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.19.0';
+const VERSIE = '0.19.1';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -1315,18 +1315,18 @@ function vierMijlpaal() {
   el.appendChild(laag);
   const kleuren = ['#f28c18', '#8ecae6', '#98d9a8', '#1b7a3e', '#d62828', '#2f5d8a', '#f2c94c'];
   const b = el.getBoundingClientRect();
-  const cx = 44, cy = b.height / 2; // vanuit het getal
-  for (let i = 0; i < 46; i++) {
+  const cx = 30, cy = b.height / 2; // vanuit het getal
+  for (let i = 0; i < 32; i++) {
     const s = document.createElement('i');
-    const grootte = 5 + Math.random() * 5;
+    const grootte = 3 + Math.random() * 3.5;
     s.style.cssText = `left:${cx}px;top:${cy}px;width:${grootte}px;height:${grootte * (Math.random() < 0.5 ? 0.45 : 1)}px;background:${kleuren[i % kleuren.length]};border-radius:${Math.random() < 0.3 ? '50%' : '2px'}`;
     laag.appendChild(s);
-    const hoek = Math.random() * Math.PI * 2, afstand = 40 + Math.random() * Math.max(80, b.width * 0.45);
-    const dx = Math.cos(hoek) * afstand, dy = Math.sin(hoek) * afstand * 0.6 - 20;
+    const hoek = Math.random() * Math.PI * 2, afstand = 20 + Math.random() * Math.max(45, b.width * 0.3);
+    const dx = Math.cos(hoek) * afstand, dy = Math.sin(hoek) * afstand * 0.45 - 10;
     s.animate([
       { transform: 'translate(-50%, -50%) rotate(0deg) scale(1)', opacity: 1 },
       { transform: `translate(calc(-50% + ${dx * 0.7}px), calc(-50% + ${dy * 0.7 - 15}px)) rotate(${Math.random() * 360}deg) scale(1)`, opacity: 1, offset: 0.55 },
-      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 35}px)) rotate(${Math.random() * 720}deg) scale(0.6)`, opacity: 0 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy + 18}px)) rotate(${Math.random() * 720}deg) scale(0.6)`, opacity: 0 },
     ], { duration: 1300 + Math.random() * 700, easing: 'cubic-bezier(.2,.7,.3,1)', delay: Math.random() * 120, fill: 'forwards' });
   }
   setTimeout(() => laag.remove(), 2400);
