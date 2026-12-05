@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.19.1';
+const VERSIE = '0.20.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -346,7 +346,14 @@ function tekenMedInstellingen() {
     <div class="chips wrap">${inst.redenen.map((r, i) => `<button type="button" class="aan" data-weg-r="${i}">${escapeHtml(r)} ✕</button>`).join('')}</div>
     <div class="nieuwrij"><input type="text" id="nr-naam" placeholder="Nieuwe reden"></div>
     <div class="knoppen"><button type="button" id="nr-voegtoe">Reden toevoegen</button></div>
-    <p class="klein">Verwijder je een middel of reden, dan blijven eerder genoteerde innames gewoon bewaard.</p>`;
+    <p class="klein">Verwijder je een middel of reden, dan blijven eerder genoteerde innames gewoon bewaard.</p>
+
+    <h2 style="margin-top:20px">Teller "dagen zonder noodmedicatie"</h2>
+    <label class="vink"><input type="checkbox" id="teller-tonen" ${tellerInstellingen().tonen ? 'checked' : ''}> Teller tonen op het Dag-scherm</label>
+    <label class="vink"><input type="checkbox" id="teller-confetti" ${tellerInstellingen().confetti ? 'checked' : ''} ${tellerInstellingen().tonen ? '' : 'disabled'}> Confetti bij elke 5 dagen</label>
+    <p class="klein">Noodmedicatie nemen wanneer het nodig is, is geen falen. Werkt de teller voor jou eerder als druk dan als steun, zet hem dan gerust uit: je gegevens en statistieken blijven gewoon bewaard.</p>`;
+  document.getElementById('teller-tonen').addEventListener('change', (e) => { tellerInstellingen().tonen = e.target.checked; bewaar(); tekenMedInstellingen(); tekenTeller(); });
+  document.getElementById('teller-confetti').addEventListener('change', (e) => { tellerInstellingen().confetti = e.target.checked; bewaar(); });
 
   el.querySelectorAll('[data-weg-m]').forEach((b) => b.addEventListener('click', () => {
     const m = inst.middelen.find((x) => x.id === b.dataset.wegM);
@@ -1271,31 +1278,58 @@ const dagVerschil = (van, tot) => Math.round((ontleed(tot) - ontleed(van)) / 864
 function tellerStand() {
   const t = vandaag();
   const metNood = Object.keys(data.dagen).filter((d) => d <= t && (data.dagen[d].medicatie || []).length).sort();
+  const eerste = Object.keys(data.dagen).filter((d) => d <= t).sort()[0];
+  // langste reeks: de hoogste stand die de teller ooit bereikte (inclusief de huidige)
+  let langste = 0;
+  if (eerste) {
+    let vorige = null;
+    metNood.forEach((d) => { langste = Math.max(langste, vorige ? dagVerschil(vorige, d) - 1 : dagVerschil(eerste, d) - 1); vorige = d; });
+  }
+  // aandeel dagen zonder noodmedicatie in de laatste 30 dagen (niet vóór de eerste dag van het dagboek)
+  const begin = eerste && eerste > plusDagen(t, -29) ? eerste : plusDagen(t, -29);
+  const venster = eerste ? dagenTussen(begin, t) : [];
+  const zonder = venster.filter((d) => !(data.dagen[d] && (data.dagen[d].medicatie || []).length)).length;
+  const pct30 = venster.length ? zonder / venster.length : null;
   if (metNood.length) {
     const laatste = metNood[metNood.length - 1];
-    return { n: dagVerschil(laatste, t), laatste, middelen: [...new Set(data.dagen[laatste].medicatie.map((m) => m.naam))] };
+    const n = dagVerschil(laatste, t);
+    langste = Math.max(langste, n);
+    return { n, laatste, middelen: [...new Set(data.dagen[laatste].medicatie.map((m) => m.naam))], langste, pct30, vensterDagen: venster.length };
   }
-  const eerste = Object.keys(data.dagen).filter((d) => d <= t).sort()[0];
-  return { n: eerste ? dagVerschil(eerste, t) : 0, laatste: null, sinds: eerste };
+  const n = eerste ? dagVerschil(eerste, t) : 0;
+  return { n, laatste: null, sinds: eerste, langste: Math.max(langste, n), pct30, vensterDagen: venster.length };
+}
+function tellerInstellingen() {
+  const inst = instellingen();
+  if (!inst.teller) inst.teller = { tonen: true, confetti: true };
+  return inst.teller;
 }
 const isMijlpaal = (n) => n > 0 && n % 5 === 0;
 
 function tekenTeller() {
   const el = document.getElementById('tellerkaart');
   if (!el) return;
-  if (leesmodus) { el.hidden = true; return; }
+  if (leesmodus || !tellerInstellingen().tonen) { el.hidden = true; return; }
   el.hidden = false;
-  const { n, laatste, middelen, sinds } = tellerStand();
+  const { n, laatste, middelen, sinds, langste, pct30, vensterDagen } = tellerStand();
   const feest = isMijlpaal(n);
+  const record = n > 0 && n === langste && n >= 5;
   el.classList.toggle('feest', feest);
+  el.classList.toggle('steun', n === 0 && !!laatste);
+  // milde maten die niet afstraffen bij één inname
+  const maten = [
+    langste > 0 ? `Langste reeks: ${langste} ${langste === 1 ? 'dag' : 'dagen'}` : '',
+    pct30 != null && vensterDagen >= 7 ? `${Math.round(pct30 * 100)}% zonder (laatste ${vensterDagen} d)` : '',
+  ].filter(Boolean).join(' · ');
   el.innerHTML = `
     <div class="teller-getal">${n}</div>
     <div class="teller-tekst">
       <div class="teller-titel">${n === 1 ? 'dag' : 'dagen'} zonder noodmedicatie</div>
-      <div class="klein" style="margin:2px 0 0">${laatste
-        ? (n === 0 ? `Vandaag genomen (${escapeHtml(middelen.join(', '))}). Morgen begint de teller opnieuw.` : `Laatste inname: ${datumKort(laatste)} (${escapeHtml(middelen.join(', '))})`)
-        : (sinds ? `Nog geen noodmedicatie genoteerd sinds ${datumKort(sinds)} ${sinds.slice(0, 4)}` : 'Nog geen gegevens')}</div>
-      ${feest ? `<div class="teller-mijlpaal">🎉 ${n} dagen! Mooi zo, hou vol.</div>` : n > 0 ? `<div class="klein" style="margin:2px 0 0">Nog ${5 - (n % 5)} ${5 - (n % 5) === 1 ? 'dag' : 'dagen'} tot ${n + 5 - (n % 5)} 🎯</div>` : ''}
+      ${n === 0 && laatste
+        ? `<div class="teller-steun">Goed dat je dit noteert. Medicatie nemen wanneer het nodig is, is ook zorg voor jezelf.</div>`
+        : `<div class="klein" style="margin:2px 0 0">${laatste ? `Laatste inname: ${datumKort(laatste)} (${escapeHtml(middelen.join(', '))})` : (sinds ? `Nog geen noodmedicatie genoteerd sinds ${datumKort(sinds)} ${sinds.slice(0, 4)}` : 'Nog geen gegevens')}</div>`}
+      ${feest ? `<div class="teller-mijlpaal">🎉 ${n} dagen${record ? ', je langste reeks tot nu toe' : ''}! Mooi zo.</div>` : record ? `<div class="teller-mijlpaal">🌱 Je langste reeks tot nu toe.</div>` : ''}
+      ${maten ? `<div class="klein teller-maten">${maten}</div>` : ''}
     </div>`;
 }
 
@@ -1306,7 +1340,7 @@ function vierMijlpaal() {
   const { n } = tellerStand();
   if (!isMijlpaal(n)) return;
   const el = document.getElementById('tellerkaart');
-  if (!el || el.hidden) return;
+  if (!el || el.hidden || !tellerInstellingen().confetti) return;
   el.classList.remove('wip'); void el.offsetWidth; el.classList.add('wip');
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   if (!el.animate) return;

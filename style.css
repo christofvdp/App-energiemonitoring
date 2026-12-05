@@ -401,3 +401,7 @@ details.conclusie .conclusie-kop { margin-top: 10px; }
 .confetti { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 3; }
 .confetti i { position: absolute; display: block; }
 @media (prefers-reduced-motion: reduce) { .teller.wip .teller-getal { animation: none; } }
+.teller-steun { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--tekst); }
+.teller-maten { margin-top: 2px !important; }
+.teller.steun { border-color: var(--lijn); }
+.teller.steun .teller-getal { background: var(--rooster); color: var(--zacht); }
