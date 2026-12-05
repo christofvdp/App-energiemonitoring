@@ -202,7 +202,7 @@ summary { color: var(--accent); font-size: 14px; cursor: pointer; }
 .tabbar button.actief { color: var(--accent); }
 
 #tooltip {
-  position: fixed; z-index: 20; pointer-events: none;
+  position: fixed; z-index: 20; pointer-events: auto;
   background: var(--tekst); color: var(--bg); font-size: 13px; line-height: 1.35;
   padding: 8px 10px; border-radius: 10px; max-width: 240px; box-shadow: 0 4px 16px rgba(0,0,0,.2);
 }
@@ -405,3 +405,20 @@ details.conclusie .conclusie-kop { margin-top: 10px; }
 .teller-maten { margin-top: 2px !important; }
 .teller.steun { border-color: var(--lijn); }
 .teller.steun .teller-getal { background: var(--rooster); color: var(--zacht); }
+
+/* ---------- lees meer / dagdetail ---------- */
+.tipknop { display: block; margin-top: 6px; min-height: 30px; padding: 4px 10px; font-size: 13px; background: var(--bg); color: var(--tekst); border: 0; border-radius: 8px; width: 100%; }
+#dagdetail { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.35); display: flex; align-items: flex-end; justify-content: center; }
+#dagdetail[hidden] { display: none; }
+.dd-blad { background: var(--kaart); width: 100%; max-width: 640px; max-height: 85vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -4px 24px rgba(0,0,0,.2); }
+.dd-kop { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.dd-kop h2 { margin: 4px 0 0; font-size: 18px; }
+.dd-scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.dd-scores > div { display: grid; gap: 4px; text-align: center; }
+.dd-scores b { display: block; padding: 8px 0; border-radius: 10px; font-size: 20px; background: var(--rooster); }
+.dd-tabel td { font-size: 14px; vertical-align: top; }
+.dd-tabel td:first-child { color: var(--zacht); }
+.dd-tabel td:last-child { white-space: normal; text-align: right; }
+.dd-notitie { font-size: 15px; line-height: 1.5; background: var(--bg); padding: 10px 12px; border-radius: 10px; white-space: normal; word-break: break-word; }
+body.dd-open { overflow: hidden; }
+.legendrij i.noodleg { border-top: 2px dashed #f4a7bb; }

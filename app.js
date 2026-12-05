@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.20.0';
+const VERSIE = '0.21.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -487,7 +487,7 @@ function tekenStats() {
         ${[['gem', 'Daggemiddelde'], ...DELEN.map((d) => [d.key, d.label])].map(([k, l]) => `<button type="button" data-r="${k}" class="${reeksKeuze === k ? 'aan' : ''}">${l}</button>`).join('')}
       </div>
       <div class="grafiek" id="g-verloop"></div>
-      <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}${rijen.some((r) => r.med.length) ? '<span>◆ medicatie genomen</span>' : ''}${schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? '<span style="color:var(--accent)">▼ dosiswijziging</span>' : ''}</div>
+      <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}${rijen.some((r) => r.med.length) ? '<span><i class="noodleg"></i>noodmedicatie</span>' : ''}${schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? '<span style="color:var(--accent)">▼ dosiswijziging</span>' : ''}</div>
       <p class="klein">Bolletjes hebben de kleur van hun blok. Tik op de grafiek voor details.</p>
       <div id="concl-trend"></div>
     </div>
@@ -700,6 +700,8 @@ function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&am
 const tip = document.getElementById('tooltip');
 function toonTip(html, x, y) {
   tip.innerHTML = html; tip.hidden = false;
+  const lees = tip.querySelector('[data-lees]');
+  if (lees) lees.addEventListener('click', (ev) => { ev.stopPropagation(); toonDagDetail(lees.dataset.lees); });
   const r = tip.getBoundingClientRect();
   let left = x - r.width / 2; left = Math.max(8, Math.min(window.innerWidth - r.width - 8, left));
   let top = y - r.height - 14; if (top < 8) top = y + 18;
@@ -707,7 +709,7 @@ function toonTip(html, x, y) {
 }
 function verbergTip() { tip.hidden = true; }
 document.addEventListener('scroll', verbergTip, { passive: true });
-document.addEventListener('click', (e) => { if (!e.target.closest('.grafiek')) verbergTip(); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.grafiek') && !e.target.closest('#tooltip')) verbergTip(); });
 const sw = (v) => (v == null ? '<span class="sw" style="background:transparent"></span>' : `<span class="sw" style="background:${kleurVan(Math.round(v))}"></span>`);
 function tipDag(r) {
   const t = `<b>${ontleed(r.datum).toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' })}</b><br>` +
@@ -719,8 +721,47 @@ function tipDag(r) {
     (r.wk != null ? `<br>Werk: ${fmtUren(r.wk)}` : '') +
     vasteDosissen(r.datum).map((x) => `<br>${escapeHtml(x.middel)} ${fmtGetal(x.dosis)} ${escapeHtml(x.eenheid)}/dag`).join('');
   const n = r.notitie.trim();
-  return t + (n ? `<br><i>${escapeHtml(n.length > 90 ? n.slice(0, 90) + '…' : n)}</i>` : '');
+  return t + (n ? `<br><i>${escapeHtml(n.length > 90 ? n.slice(0, 90) + '…' : n)}</i>` : '')
+    + `<button type="button" class="tipknop" data-lees="${r.datum}">Lees meer ›</button>`;
 }
+
+/* Paneel met alles van één dag, inclusief de volledige notitie */
+function toonDagDetail(datum) {
+  verbergTip();
+  const e = data.dagen[datum] || {};
+  const p = document.getElementById('dagdetail');
+  const rij = (l, v) => (v === '' || v == null ? '' : `<tr><td>${l}</td><td>${v}</td></tr>`);
+  const gemD = dagGemiddelde(e);
+  const vast = vasteDosissen(datum);
+  p.innerHTML = `
+    <div class="dd-blad" role="dialog" aria-modal="true" aria-label="Details van ${datumLang(datum)}">
+      <div class="dd-kop"><h2>${datumLang(datum)}</h2><button type="button" class="wegknop" id="dd-sluit" aria-label="Sluiten">✕</button></div>
+      <div class="dd-scores">${DELEN.map((d) => `<div><span class="klein">${d.label}</span><b style="${e[d.key] != null ? `background:${kleurVan(e[d.key])};color:${blokVan(e[d.key]).tekst}` : ''}">${e[d.key] ?? '–'}</b></div>`).join('')}</div>
+      <table class="dd-tabel"><tbody>
+        ${rij('Daggemiddelde', gemD != null ? fmt(gemD) : '')}
+        ${rij('Slaap afgelopen nacht', e.slaap != null ? `${e.slaap}/10` : '')}
+        ${rij('Medicatie indien nodig', (e.medicatie || []).map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` (${escapeHtml(m.reden)})` : '') + (m.toelichting ? ` – ${escapeHtml(m.toelichting)}` : '')).join('<br>'))}
+        ${rij('Vaste medicatie', vast.map((x) => `${escapeHtml(x.middel)} ${fmtGetal(x.dosis)} ${escapeHtml(x.eenheid)}/dag`).join('<br>'))}
+        ${rij('Werk', e.werk != null ? fmtUren(e.werk) : '')}
+        ${rij('Alcohol', e.alcohol != null ? `${fmtGetal(e.alcohol)} eenh.` : '')}
+      </tbody></table>
+      <h3 class="subkop">Notitie</h3>
+      <div class="dd-notitie">${(e.notitie || '').trim() ? escapeHtml(e.notitie).replace(/\n/g, '<br>') : '<span class="klein">Geen notitie voor deze dag.</span>'}</div>
+      <div class="knoppen">
+        ${leesmodus ? '' : '<button type="button" id="dd-ga">Naar deze dag</button>'}
+        <button type="button" class="primair" id="dd-ok">Sluiten</button>
+      </div>
+    </div>`;
+  p.hidden = false;
+  document.body.classList.add('dd-open');
+  const sluit = () => { p.hidden = true; document.body.classList.remove('dd-open'); };
+  p.querySelector('#dd-sluit').addEventListener('click', sluit);
+  p.querySelector('#dd-ok').addEventListener('click', sluit);
+  p.addEventListener('click', (ev) => { if (ev.target === p) sluit(); }, { once: true });
+  const ga = p.querySelector('#dd-ga');
+  if (ga) ga.addEventListener('click', () => { sluit(); gekozenDatum = datum; toonView('dag'); });
+}
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { const p = document.getElementById('dagdetail'); if (p && !p.hidden) { p.hidden = true; document.body.classList.remove('dd-open'); } } });
 
 /* Lijngrafiek van één reeks over de tijd */
 function grafiekVerloop(houder, rijen, sleutel) {
@@ -774,8 +815,13 @@ function grafiekVerloop(houder, rijen, sleutel) {
     el('path', { d: `M${xx - 4} ${T}L${xx + 4} ${T}L${xx} ${T + 6}Z`, fill: 'var(--accent)' }, s);
   });
 
-  // ruitjes onder de x-as op dagen met medicatie
-  rijen.forEach((r, i) => { if (r.med.length) { const cx = x(i), cy = y(0) + 6; el('path', { d: `M${cx} ${cy - 3.5}L${cx + 3.5} ${cy}L${cx} ${cy + 3.5}L${cx - 3.5} ${cy}Z`, fill: 'var(--tekst)' }, s); } });
+  // lichtroze stippellijn op dagen met noodmedicatie (achter de lijn en de punten)
+  const lijnLaag = s.querySelector('path.lijn');
+  rijen.forEach((r, i) => {
+    if (!r.med.length) return;
+    const lijn = el('line', { x1: x(i), x2: x(i), y1: T, y2: y(0), stroke: '#f4a7bb', 'stroke-width': 1.5, 'stroke-dasharray': '2 3', class: 'noodlijn' });
+    if (lijnLaag) s.insertBefore(lijn, lijnLaag); else s.appendChild(lijn);
+  });
 
   const puntR = rijen.length > 120 ? 2.5 : rijen.length > 45 ? 3.5 : 4.5;
   waarden.forEach((v, i) => { if (v != null) el('circle', { cx: x(i), cy: y(v), r: puntR, fill: kleurVan(Math.round(v)), class: 'punt' }, s); });
@@ -792,7 +838,9 @@ function grafiekVerloop(houder, rijen, sleutel) {
   }
   vlak.addEventListener('pointerdown', toon);
   vlak.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' || ev.buttons) toon(ev); });
-  vlak.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse') { verbergTip(); kruis.setAttribute('visibility', 'hidden'); } });
+  // met een muis: venster verbergen bij het verlaten van de grafiek, behalve als de muis naar het venster zelf gaat (voor 'Lees meer')
+  vlak.addEventListener('pointerleave', (ev) => { if (ev.pointerType === 'mouse' && !(ev.relatedTarget && tip.contains(ev.relatedTarget))) { verbergTip(); kruis.setAttribute('visibility', 'hidden'); } });
+  vlak.addEventListener('pointermove', (ev) => { if (ev.pointerType === 'mouse' && !tip.hidden && tip.matches(':hover')) ev.stopImmediatePropagation(); }, true);
   houder.appendChild(s);
 }
 
@@ -2337,7 +2385,7 @@ function bouwRapport(o = rapportOpties()) {
     </section>` : ''}
     ${o.grafieken && ingevuld.length ? `
     <section class="rsectie grafiek"><h2>Verloop daggemiddelde</h2><div id="r-verloop"></div>
-      <p class="rklein">Lijn: daggemiddelde${rijen.length >= 14 ? ' · stippellijn: 7-daags gemiddelde' : ''}${rijen.some((x) => x.med.length) ? ' · ◆ medicatie genomen' : ''}</p></section>
+      <p class="rklein">Lijn: daggemiddelde${rijen.length >= 14 ? ' · stippellijn: 7-daags gemiddelde' : ''}${rijen.some((x) => x.med.length) ? ' · roze stippellijn: noodmedicatie' : ''}</p></section>
     <section class="rsectie grafiek"><h2>Tijd per kleurblok</h2><div id="r-verdeling"></div></section>
     <section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
       <p class="rklein">Per dag van boven naar onder: voormiddag, namiddag, avond. Wit bolletje: medicatie genomen.</p></section>` : ''}
