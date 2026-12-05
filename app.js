@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.22.0';
+const VERSIE = '0.23.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -2969,6 +2969,16 @@ document.addEventListener('visibilitychange', () => {
   }
   if (!document.hidden) vierMijlpaal(); // telkens als de app (opnieuw) geopend wordt
 });
+
+// Achtergrond (standaard aan); instelling hoort bij het eigen dagboek, ook in de leesmodus
+function zetAchtergrond() {
+  const inst = eigenData.instellingen || (eigenData.instellingen = { middelen: [], redenen: [] });
+  const aan = inst.achtergrond !== false;
+  document.body.classList.toggle('bg-blad', aan);
+  const c = document.getElementById('bg-blad'); if (c) c.checked = aan;
+}
+document.getElementById('bg-blad').addEventListener('change', (e) => { eigenData.instellingen.achtergrond = e.target.checked; bewaarEigen(); zetAchtergrond(); });
+zetAchtergrond();
 
 tekenDag();
 setTimeout(vierMijlpaal, 400);

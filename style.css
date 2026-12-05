@@ -394,7 +394,7 @@ details.conclusie .conclusie-kop { margin-top: 10px; }
 .teller .klein { font-size: 11.5px; line-height: 1.3; }
 .teller-mijlpaal { margin-top: 1px; font-weight: 700; color: #1b7a3e; font-size: 12px; }
 @media (prefers-color-scheme: dark) { .teller-getal { background: #2f5a3c; color: #d9f5e1; } .teller-mijlpaal { color: #98d9a8; } }
-.teller.feest { border-color: #98d9a8; background: linear-gradient(135deg, var(--kaart), rgba(152, 217, 168, .18)); }
+.teller.feest { border-color: #98d9a8; background-color: var(--kaart); background-image: linear-gradient(135deg, transparent, rgba(152, 217, 168, .18)); }
 .teller.feest .teller-getal { background: #b9e6c5; color: #14502b; box-shadow: 0 0 0 3px rgba(152, 217, 168, .45); }
 .teller.wip .teller-getal { animation: wip .7s cubic-bezier(.3,1.6,.5,1); }
 @keyframes wip { 0% { transform: scale(.7); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
@@ -443,3 +443,21 @@ body.dd-open { overflow: hidden; }
 .legendrij i.effectleg { width: 10px; height: 10px; border-radius: 3px; border: 0; }
 body.lees .effectrij button { pointer-events: none; }
 body.lees .effectnotitie { pointer-events: none; }
+
+/* ---------- bladerachtergrond (uit te schakelen bij Meer) ---------- */
+body.bg-blad { background: #14261a; }
+body.bg-blad::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(rgba(10, 25, 14, .28), rgba(10, 25, 14, .45)), url("img/achtergrond-blad.jpg") center / cover no-repeat;
+}
+body.bg-blad .topbar {
+  background: rgba(16, 40, 24, .45);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+}
+body.bg-blad .topbar h1 { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+body.bg-blad .datumlabel, body.bg-blad .periodetekst, body.bg-blad .eigenperiode,
+body.bg-blad main > section > .klein, body.bg-blad #versie { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+body.bg-blad button.link { color: #d9f5e1; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+body.bg-blad .kaart { box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+body.bg-blad .chips button:not(.aan) { background: rgba(255,255,255,.92); }
+@media (prefers-color-scheme: dark) { body.bg-blad .chips button:not(.aan) { background: rgba(34,35,39,.92); } }
