@@ -422,3 +422,24 @@ details.conclusie .conclusie-kop { margin-top: 10px; }
 .dd-notitie { font-size: 15px; line-height: 1.5; background: var(--bg); padding: 10px 12px; border-radius: 10px; white-space: normal; word-break: break-word; }
 body.dd-open { overflow: hidden; }
 .legendrij i.noodleg { border-top: 2px dashed #f4a7bb; }
+
+/* ---------- effect van noodmedicatie ---------- */
+.medinname { align-items: flex-start !important; }
+.medinfo { flex: 1; min-width: 0; }
+.effectrij { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 6px; }
+.effectrij .klein { margin: 0 4px 0 0; }
+.effectchip { min-height: 30px; padding: 3px 9px; font-size: 12.5px; font-weight: 500; border-radius: 15px; }
+.effectchip.aan.e0 { background: #f4c7c3; border-color: #d98b84; color: #5c1d17; }
+.effectchip.aan.e1 { background: #fbe3bf; border-color: #e7b169; color: #5a3a0c; }
+.effectchip.aan.e2 { background: #cdeed6; border-color: #86c99a; color: #14502b; }
+.effectchip.aan.e3 { background: #98d9a8; border-color: #4fa96b; color: #0e3d20; }
+.effectnotitie { width: 100%; margin-top: 6px; font: inherit; font-size: 14px; color: var(--tekst); background: var(--bg); border: 1px solid var(--lijn); border-radius: 10px; padding: 6px 10px; }
+.effectbalk { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin-top: 4px; gap: 1px; max-width: 220px; }
+.effectbalk i, .effectleg { display: inline-block; }
+.effectbalk i.e0, .effectleg.e0 { background: #e8968e; }
+.effectbalk i.e1, .effectleg.e1 { background: #f0c27f; }
+.effectbalk i.e2, .effectleg.e2 { background: #9fd8ae; }
+.effectbalk i.e3, .effectleg.e3 { background: #4fa96b; }
+.legendrij i.effectleg { width: 10px; height: 10px; border-radius: 3px; border: 0; }
+body.lees .effectrij button { pointer-events: none; }
+body.lees .effectnotitie { pointer-events: none; }

@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.21.0';
+const VERSIE = '0.22.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -89,6 +89,10 @@ function instellingen() {
   if (!data.instellingen) data.instellingen = { middelen: [], redenen: ['Hoofdpijn', 'Pijn', 'Onrust', 'Slaapproblemen'] };
   return data.instellingen;
 }
+// Effect van een inname indien nodig: 0 = niet geholpen … 3 = volledig geholpen
+const EFFECTEN = ['niet geholpen', 'een beetje', 'goed', 'volledig geholpen'];
+const effectTekst = (m) => (m.effect == null ? '' : EFFECTEN[m.effect]);
+const medVolledig = (m) => [m.reden ? `reden: ${m.reden}` : '', m.effect != null ? `effect: ${EFFECTEN[m.effect]}` : '', m.toelichting || '', m.effectNotitie ? `effect-notitie: ${m.effectNotitie}` : ''].filter(Boolean).join('; ');
 const medTekst = (m) => `${m.naam} ${fmtGetal(m.hoeveelheid)} ${m.eenheid}`.trim();
 const fmtGetal = (v) => (v == null || v === '' ? '' : Number(v).toLocaleString('nl-BE', { maximumFractionDigits: 2, useGrouping: false }));
 
@@ -273,9 +277,20 @@ function tekenMed() {
 
   elLijst.innerHTML = lijst.length
     ? `<ul class="medlijst">${lijst.map((m, i) => `
-        <li><div><b>${escapeHtml(medTekst(m))}</b>${m.reden ? ` · ${escapeHtml(m.reden)}` : ''}${m.toelichting ? `<div class="klein" style="margin:2px 0 0">${escapeHtml(m.toelichting)}</div>` : ''}</div>
+        <li class="medinname"><div class="medinfo"><b>${escapeHtml(medTekst(m))}</b>${m.reden ? ` · ${escapeHtml(m.reden)}` : ''}${m.toelichting ? `<div class="klein" style="margin:2px 0 0">${escapeHtml(m.toelichting)}</div>` : ''}
+          <div class="effectrij"><span class="klein">Effect:</span>${EFFECTEN.map((e, k) => `<button type="button" class="effectchip e${k}${m.effect === k ? ' aan' : ''}" data-i="${i}" data-effect="${k}">${e}</button>`).join('')}</div>
+          ${m.effect != null || m.effectNotitie ? `<input type="text" class="effectnotitie" data-i="${i}" value="${escapeHtml(m.effectNotitie || '')}" placeholder="Toelichting bij het effect (optioneel)">` : '<div class="klein" style="margin:2px 0 0">Nog in te vullen: tik aan hoe goed het hielp.</div>'}</div>
         <button type="button" class="wegknop" data-i="${i}" aria-label="Verwijder">✕</button></li>`).join('')}</ul>`
     : `<p class="klein" style="margin-top:0">Niets genoteerd voor deze dag.</p>`;
+  const zetEffect = (i, wijziging) => {
+    const nieuw = lijst.map((m, k) => (k === i ? { ...m, ...wijziging } : m));
+    zetDag(gekozenDatum, { medicatie: nieuw });
+  };
+  elLijst.querySelectorAll('.effectchip').forEach((b) => b.addEventListener('click', () => {
+    const i = Number(b.dataset.i), k = Number(b.dataset.effect);
+    zetEffect(i, { effect: lijst[i].effect === k ? null : k }); tekenMed();
+  }));
+  elLijst.querySelectorAll('.effectnotitie').forEach((inp) => inp.addEventListener('change', () => { zetEffect(Number(inp.dataset.i), { effectNotitie: inp.value.trim() }); }));
   elLijst.querySelectorAll('.wegknop').forEach((b) => b.addEventListener('click', () => {
     if (!confirm('Deze inname verwijderen?')) return;
     const nieuw = [...lijst]; nieuw.splice(Number(b.dataset.i), 1);
@@ -291,7 +306,7 @@ function tekenMed() {
     elForm.innerHTML = `<div class="knoppen"><button type="button" id="medplus">+ Inname toevoegen</button></div>`;
     document.getElementById('medplus').addEventListener('click', () => {
       medFormOpen = true;
-      medKeuze = { middelId: middelen.some((m) => m.id === medKeuze.middelId) ? medKeuze.middelId : middelen[0].id, reden: null };
+      medKeuze = { middelId: middelen.some((m) => m.id === medKeuze.middelId) ? medKeuze.middelId : middelen[0].id, reden: null, effect: null };
       tekenMed();
     });
     return;
@@ -306,6 +321,8 @@ function tekenMed() {
       <div class="lbl">Reden</div>
       <div class="chips wrap">${redenen.map((r) => `<button type="button" data-r="${escapeHtml(r)}" class="${r === medKeuze.reden ? 'aan' : ''}">${escapeHtml(r)}</button>`).join('')}</div>
       <input type="text" id="medtoelichting" placeholder="Toelichting (optioneel)">
+      <div class="lbl">Effect <span class="klein">(kan ook later, als je het effect kent)</span></div>
+      <div class="chips wrap">${EFFECTEN.map((e, k) => `<button type="button" class="effectchip e${k}${medKeuze.effect === k ? ' aan' : ''}" data-fe="${k}">${e}</button>`).join('')}</div>
       <div class="knoppen">
         <button type="button" id="medannuleer">Annuleren</button>
         <button type="button" class="primair" id="medbewaar">Bewaren</button>
@@ -316,12 +333,17 @@ function tekenMed() {
     medKeuze.reden = medKeuze.reden === b.dataset.r ? null : b.dataset.r;
     elForm.querySelectorAll('[data-r]').forEach((x) => x.classList.toggle('aan', x.dataset.r === medKeuze.reden));
   }));
+  elForm.querySelectorAll('[data-fe]').forEach((b) => b.addEventListener('click', () => {
+    const k = Number(b.dataset.fe);
+    medKeuze.effect = medKeuze.effect === k ? null : k;
+    elForm.querySelectorAll('[data-fe]').forEach((x) => x.classList.toggle('aan', Number(x.dataset.fe) === medKeuze.effect));
+  }));
   document.getElementById('medannuleer').addEventListener('click', () => { medFormOpen = false; tekenMed(); });
   document.getElementById('medbewaar').addEventListener('click', () => {
     const ruw = document.getElementById('meddosis').value.replace(',', '.').trim();
     const dosis = ruw === '' ? null : Number(ruw);
     if (ruw !== '' && (Number.isNaN(dosis) || dosis < 0)) { alert('Vul een geldige hoeveelheid in, bv. 500 of 0,5.'); return; }
-    const item = { middelId: gekozen.id, naam: gekozen.naam, eenheid: gekozen.eenheid || '', hoeveelheid: dosis, reden: medKeuze.reden, toelichting: document.getElementById('medtoelichting').value.trim() };
+    const item = { middelId: gekozen.id, naam: gekozen.naam, eenheid: gekozen.eenheid || '', hoeveelheid: dosis, reden: medKeuze.reden, toelichting: document.getElementById('medtoelichting').value.trim(), effect: medKeuze.effect ?? null };
     zetDag(gekozenDatum, { medicatie: [...(dag(gekozenDatum).medicatie || []), item] });
     medFormOpen = false; tekenMed(); tekenMini(); tekenTeller();
   });
@@ -627,6 +649,35 @@ function tekenWoorden(ingevuld) {
 
 const vergelijkRij = (lbl, a) => `<tr><td>${lbl}</td><td>${a.length}</td>${DELEN.map((d) => `<td>${fmt(gem(a.map((r) => r[d.key]).filter((v) => v != null)))}</td>`).join('')}<td><b>${fmt(gem(a.map((r) => r.gem)))}</b></td></tr>`;
 
+// Hoe goed helpt de noodmedicatie? Per middel en per reden.
+function effectStatsHTML(innames) {
+  const met = innames.filter((m) => m.effect != null);
+  if (!met.length) return innames.length ? '<h3 class="subkop">Effect</h3><p class="klein">Nog geen effect ingevuld. Tik bij een inname op het Dag-scherm aan hoe goed ze hielp, ook achteraf.</p>' : '';
+  const groep = (sleutel) => {
+    const g = new Map();
+    met.forEach((m) => { const k = sleutel(m) || 'geen reden'; if (!g.has(k)) g.set(k, []); g.get(k).push(m.effect); });
+    return [...g.entries()].sort((a, b) => b[1].length - a[1].length);
+  };
+  const balk = (waarden) => `<div class="effectbalk">${EFFECTEN.map((_, k) => { const n = waarden.filter((v) => v === k).length; return n ? `<i class="e${k}" style="flex:${n}" title="${EFFECTEN[k]}: ${n}×"></i>` : ''; }).join('')}</div>`;
+  const rij = ([k, w]) => `<tr><td>${escapeHtml(k)}${balk(w)}</td><td>${w.length}</td><td><b>${Math.round((w.filter((v) => v >= 2).length / w.length) * 100)}%</b></td></tr>`;
+  const goed = met.filter((m) => m.effect >= 2).length / met.length;
+  const perReden = groep((m) => m.reden);
+  const vk = ['zelfrapportage', 'verwachting', 'regressie', 'derde'];
+  if (met.length < 10) vk.push('kleinN');
+  const slechtste = perReden.filter(([, w]) => w.length >= 3).sort((a, b) => gem(a[1]) - gem(b[1]))[0];
+  return `
+    <h3 class="subkop">Effect (${met.length} van ${innames.length} innames beoordeeld)</h3>
+    <div class="legendrij">${EFFECTEN.map((e, k) => `<span><i class="effectleg e${k}"></i>${e}</span>`).join('')}</div>
+    <table><thead><tr><th>Per middel</th><th>n</th><th>goed of volledig</th></tr></thead><tbody>${groep((m) => m.naam).map(rij).join('')}</tbody></table>
+    <table style="margin-top:8px"><thead><tr><th>Per reden</th><th>n</th><th>goed of volledig</th></tr></thead><tbody>${perReden.map(rij).join('')}</tbody></table>
+    ${conclusieHTML({
+      titel: 'Conclusie: werkt de noodmedicatie?',
+      kern: `Bij <b>${Math.round(goed * 100)}%</b> van de beoordeelde innames hielp de noodmedicatie <b>goed of volledig</b>.${slechtste && gem(slechtste[1]) < 1.5 ? ` Het minst bij <b>${escapeHtml(slechtste[0])}</b> (${Math.round((slechtste[1].filter((v) => v >= 2).length / slechtste[1].length) * 100)}% goed of volledig): dat is een onderwerp om met je arts te bespreken.` : ''}`,
+      punten: [`${met.length} van de ${innames.length} innames hebben een beoordeling. ${innames.length - met.length > 0 ? 'Innames zonder beoordeling tellen niet mee; als je vooral de duidelijke gevallen beoordeelt, kan het beeld vertekend zijn.' : ''}`],
+      valkuilen: vk,
+    })}`;
+}
+
 function tekenMedStats(rijen, ingevuld, el = document.getElementById('medstats')) {
   const innames = rijen.flatMap((r) => r.med.map((m) => ({ ...m, datum: r.datum })));
   if (!innames.length) { el.innerHTML = ''; return; }
@@ -659,6 +710,7 @@ function tekenMedStats(rijen, ingevuld, el = document.getElementById('medstats')
       </table>
       <h3 class="subkop">Redenen</h3>
       <table><tbody>${[...perReden.entries()].sort((a, b) => b[1] - a[1]).map(([r, n]) => `<tr><td>${escapeHtml(r)}</td><td>${n}×</td></tr>`).join('')}</tbody></table>
+      ${effectStatsHTML(innames)}
       <h3 class="subkop">Energie en medicatie</h3>
       <table><thead><tr><th></th><th>dagen</th><th>VM</th><th>NM</th><th>AV</th><th>dag</th></tr></thead>
         <tbody>${vergelijkRij('Dagen met', met)}${vergelijkRij('Dagen zonder', zonder)}${vergelijkRij('Dag erna', dagNa)}</tbody></table>
@@ -715,7 +767,7 @@ function tipDag(r) {
   const t = `<b>${ontleed(r.datum).toLocaleDateString('nl-BE', { weekday: 'short', day: 'numeric', month: 'short' })}</b><br>` +
     DELEN.map((d) => `${sw(r[d.key])}${d.kort}: ${r[d.key] ?? '–'}`).join('<br>') +
     (r.gem != null ? `<br>Gemiddeld: ${fmt(r.gem)}` : '') +
-    (r.med.length ? `<br>◆ ${r.med.map((m) => escapeHtml(medTekst(m))).join(', ')}` : '') +
+    (r.med.length ? `<br>💊 ${r.med.map((m) => escapeHtml(medTekst(m)) + (m.effect != null ? ` (${EFFECTEN[m.effect]})` : '')).join(', ')}` : '') +
     (r.alc != null ? `<br>Alcohol: ${fmtGetal(r.alc)} eenh.` : '') +
     (r.sl != null ? `<br>Slaap: ${r.sl}/10` : '') +
     (r.wk != null ? `<br>Werk: ${fmtUren(r.wk)}` : '') +
@@ -740,7 +792,7 @@ function toonDagDetail(datum) {
       <table class="dd-tabel"><tbody>
         ${rij('Daggemiddelde', gemD != null ? fmt(gemD) : '')}
         ${rij('Slaap afgelopen nacht', e.slaap != null ? `${e.slaap}/10` : '')}
-        ${rij('Medicatie indien nodig', (e.medicatie || []).map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` (${escapeHtml(m.reden)})` : '') + (m.toelichting ? ` – ${escapeHtml(m.toelichting)}` : '')).join('<br>'))}
+        ${rij('Medicatie indien nodig', (e.medicatie || []).map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` (${escapeHtml(m.reden)})` : '') + (m.toelichting ? ` – ${escapeHtml(m.toelichting)}` : '') + `<br><span class="klein">Effect: ${m.effect != null ? escapeHtml(EFFECTEN[m.effect]) : 'niet ingevuld'}${m.effectNotitie ? ' – ' + escapeHtml(m.effectNotitie) : ''}</span>`).join('<br>'))}
         ${rij('Vaste medicatie', vast.map((x) => `${escapeHtml(x.middel)} ${fmtGetal(x.dosis)} ${escapeHtml(x.eenheid)}/dag`).join('<br>'))}
         ${rij('Werk', e.werk != null ? fmtUren(e.werk) : '')}
         ${rij('Alcohol', e.alcohol != null ? `${fmtGetal(e.alcohol)} eenh.` : '')}
@@ -969,7 +1021,7 @@ function maakPrompt() {
     'Ik houd een energiedagboek bij. Per dagdeel (VM = voormiddag, NM = namiddag, AV = avond) geef ik mijn energieniveau een score van 0 (helemaal leeg) tot 24 (topenergie). '
       + 'De schaal is ingedeeld in kleurblokken: 0–3 zwart, 4–7 rood, 8–11 oranje, 12–15 lichtblauw, 16–19 lichtgroen, 20–24 donkergroen.',
     metNotities ? 'Per dag schrijf ik ook vrije notities.' : 'Ik deel de scores zonder notities.',
-    metMed ? 'Ik noteer ook medicatie die ik "indien nodig" neem (middel, hoeveelheid, reden). Houd er rekening mee dat ik die vaak neem omdat ik me minder goed voel: kijk dus ook naar de energie op de dag erna en wees voorzichtig met oorzaak en gevolg.' : '',
+    metMed ? 'Ik noteer ook medicatie die ik "indien nodig" neem (middel, hoeveelheid, reden en het effect: niet geholpen, een beetje, goed of volledig geholpen). Bekijk ook hoe goed de noodmedicatie werkt, per reden. Houd er rekening mee dat ik die vaak neem omdat ik me minder goed voel: kijk dus ook naar de energie op de dag erna en wees voorzichtig met oorzaak en gevolg.' : '',
     '',
     `Periode: ${p.van} tot ${p.tot} (${dagenTussen(p.van, p.tot).length} dagen, waarvan ${rijen.filter((r) => r.gem != null).length} met scores).`,
     '',
@@ -1017,7 +1069,7 @@ function maakPrompt() {
 
   const regels = rijen.map((r) => {
     const delen = [r.datum, WEEKDAGEN[weekdagIdx(r.datum)], r.vm ?? '', r.nm ?? '', r.av ?? ''];
-    if (metMed) delen.push(r.med.map((m) => medTekst(m) + (m.reden ? ` (reden: ${m.reden}${m.toelichting ? ', ' + m.toelichting : ''})` : m.toelichting ? ` (${m.toelichting})` : '')).join(', '));
+    if (metMed) delen.push(r.med.map((m) => medTekst(m) + (medVolledig(m) ? ` (${medVolledig(m)})` : '')).join(', '));
     if (metAlc) delen.push(r.alc ?? '');
     if (metSlaap) delen.push(r.sl ?? '');
     if (metWerk) delen.push(r.wk ?? '');
@@ -1102,7 +1154,11 @@ function voegDagSamen(bestaand, nieuw) {
   uit.notitie = !n2 || n1.includes(n2) ? n1 : !n1 || n2.includes(n1) ? n2 : n1 + '\n' + n2;
   const sleutel = (m) => [m.naam, m.hoeveelheid, m.reden, m.toelichting].join('|');
   const med = [...(bestaand.medicatie || [])];
-  (nieuw.medicatie || []).forEach((m) => { if (!med.some((x) => sleutel(x) === sleutel(m))) med.push(m); });
+  (nieuw.medicatie || []).forEach((m) => {
+    const i = med.findIndex((x) => sleutel(x) === sleutel(m));
+    if (i < 0) med.push(m);
+    else if (m.effect != null || m.effectNotitie) med[i] = { ...med[i], effect: m.effect ?? med[i].effect, effectNotitie: m.effectNotitie || med[i].effectNotitie };
+  });
   uit.medicatie = med;
   if (nieuw.alcohol != null) uit.alcohol = nieuw.alcohol;
   if (nieuw.werk != null) uit.werk = nieuw.werk;
@@ -1879,6 +1935,17 @@ function artsVragen(rijen) {
     });
   }
 
+  // 2b. Effect van noodmedicatie
+  const beoordeeld = prn.filter((m) => m.effect != null);
+  if (beoordeeld.length >= 5) {
+    const pct = beoordeeld.filter((m) => m.effect >= 2).length / beoordeeld.length;
+    if (pct < 0.5) vragen.push({
+      prio: 2,
+      vraag: `Mijn noodmedicatie hielp maar bij ${Math.round(pct * 100)}% van de ${beoordeeld.length} beoordeelde innames goed of volledig. Is dit het juiste middel of de juiste dosis voor die klachten, en welke alternatieven of andere aanpakken zijn er?`,
+      waarom: 'Je eigen beoordeling van het effect toont dat de noodmedicatie vaak onvoldoende helpt.',
+    });
+  }
+
   // 3. Alcohol in combinatie met sederende medicatie
   const alc = rijen.filter((r) => r.alc != null);
   const drink = alc.filter((r) => r.alc > 0);
@@ -2404,7 +2471,7 @@ function bouwRapport(o = rapportOpties()) {
         <tbody>${rijen.filter((x) => x.gem != null || x.med.length || x.alc != null || x.wk != null || x.sl != null || (o.notities && x.notitie.trim())).map((x) => `
           <tr><td class="rdatum">${WEEKDAGEN[weekdagIdx(x.datum)]} ${Number(x.datum.slice(8))}/${Number(x.datum.slice(5, 7))}/${x.datum.slice(2, 4)}</td>
           ${vak(x.vm)}${vak(x.nm)}${vak(x.av)}<td>${x.gem != null ? fmt(x.gem) : ''}</td><td>${x.sl != null ? x.sl : ''}</td><td>${x.wk != null ? fmtUren(x.wk) : ''}</td><td>${x.alc != null ? fmtGetal(x.alc) : ''}</td>
-          <td class="rtekst">${x.med.map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` <span class="rgrijs">(${escapeHtml(m.reden)})</span>` : '')).join('<br>')}</td>
+          <td class="rtekst">${x.med.map((m) => escapeHtml(medTekst(m)) + (m.reden ? ` <span class="rgrijs">(${escapeHtml(m.reden)})</span>` : '') + (m.effect != null ? ` <span class="rgrijs">→ ${escapeHtml(EFFECTEN[m.effect])}</span>` : '')).join('<br>')}</td>
           ${o.notities ? `<td class="rtekst">${escapeHtml(x.notitie)}</td>` : ''}</tr>`).join('')}</tbody>
       </table>
     </section>` : ''}
@@ -2634,7 +2701,7 @@ function maakDeelPak() {
     const uit = {};
     DELEN.forEach((dl) => { if (e[dl.key] != null) uit[dl.key] = e[dl.key]; });
     if (o.notities && (e.notitie || '').trim()) uit.notitie = e.notitie;
-    if (o.medicatie && (e.medicatie || []).length) uit.medicatie = e.medicatie.map((m) => ({ naam: m.naam, eenheid: m.eenheid, hoeveelheid: m.hoeveelheid, reden: m.reden, toelichting: m.toelichting }));
+    if (o.medicatie && (e.medicatie || []).length) uit.medicatie = e.medicatie.map((m) => ({ naam: m.naam, eenheid: m.eenheid, hoeveelheid: m.hoeveelheid, reden: m.reden, toelichting: m.toelichting, effect: m.effect ?? null, effectNotitie: m.effectNotitie || '' }));
     if (o.alcohol && e.alcohol != null) uit.alcohol = e.alcohol;
     if (o.werk && e.werk != null) uit.werk = e.werk;
     if (o.slaap && e.slaap != null) uit.slaap = e.slaap;
@@ -2694,7 +2761,7 @@ function pakNaarCompact(pak) {
   const medLijst = [], md = [], al = [], no = [], wk = [], sl = [];
   dagen.forEach((d, i) => {
     const e = D[d]; if (!e) return;
-    if (e.medicatie && e.medicatie.length) md.push([i, ...e.medicatie.map((m) => { const k = JSON.stringify([m.naam, m.eenheid, m.hoeveelheid, m.reden || '', m.toelichting || '']); let j = medLijst.indexOf(k); if (j < 0) { medLijst.push(k); j = medLijst.length - 1; } return j; })]);
+    if (e.medicatie && e.medicatie.length) md.push([i, ...e.medicatie.map((m) => { const k = JSON.stringify([m.naam, m.eenheid, m.hoeveelheid, m.reden || '', m.toelichting || '', m.effect ?? null, m.effectNotitie || '']); let j = medLijst.indexOf(k); if (j < 0) { medLijst.push(k); j = medLijst.length - 1; } return j; })]);
     if (e.alcohol != null) al.push([i, e.alcohol]);
     if (e.werk != null) wk.push([i, e.werk]);
     if (e.slaap != null) sl.push([i, e.slaap]);
@@ -2718,7 +2785,7 @@ function compactNaarPak(c) {
     if (Object.keys(e).length) D[d] = e;
   });
   const zet = (i, k, v) => { const d = dagen[i]; D[d] = D[d] || {}; D[d][k] = v; };
-  (c.md || []).forEach(([i, ...idx]) => zet(i, 'medicatie', idx.map((j) => { const [naam, eenheid, hoeveelheid, reden, toelichting] = c.m[j]; return { naam, eenheid, hoeveelheid, reden: reden || null, toelichting }; })));
+  (c.md || []).forEach(([i, ...idx]) => zet(i, 'medicatie', idx.map((j) => { const [naam, eenheid, hoeveelheid, reden, toelichting, effect, effectNotitie] = c.m[j]; return { naam, eenheid, hoeveelheid, reden: reden || null, toelichting, effect: effect ?? null, effectNotitie: effectNotitie || '' }; })));
   (c.al || []).forEach(([i, v]) => zet(i, 'alcohol', v));
   (c.wk || []).forEach(([i, v]) => zet(i, 'werk', v));
   (c.sl || []).forEach(([i, v]) => zet(i, 'slaap', v));
