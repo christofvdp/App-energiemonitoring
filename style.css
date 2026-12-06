@@ -473,3 +473,9 @@ body.bg-blad .chips button:not(.aan) { background: rgba(255,255,255,.92); }
 .laagicoon.dosis { width: 10px; border-left: 2px dotted var(--accent); margin-left: 4px; }
 .laagicoon.dosis::before { content: '▼'; position: absolute; left: -6px; top: -7px; font-size: 9px; color: var(--accent); }
 .laagicoon.nood { width: 10px; border-left: 2px dashed #f4a7bb; margin-left: 4px; }
+.rapportgroep { margin-top: 12px; }
+.rapportgroep-titel { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--zacht); margin-bottom: 2px; }
+.rapportgroep .vink { margin-top: 4px; font-size: 14px; }
+.rapportsnel { margin-top: 8px; }
+.rapportschatting { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--accent); }
+.vink input { flex: none; }

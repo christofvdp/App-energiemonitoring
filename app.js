@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.24.0';
+const VERSIE = '0.25.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -2391,41 +2391,59 @@ function grafiekSpreiding(houder, x) {
 /* ------------------------------------------------------------------ */
 /* PDF-RAPPORT (via het afdrukvenster van iOS → bewaren als PDF)      */
 /* ------------------------------------------------------------------ */
-const RAPPORT_ONDERDELEN = [
-  ['samenvatting', 'Samenvatting en cijfers'],
-  ['grafieken', 'Grafieken'],
-  ['medicatie', 'Medicatie'],
-  ['vragen', 'Vragen voor mijn arts'],
-  ['verbanden', 'Verbanden tussen variabelen (je keuze)'],
-  ['schema', 'Vaste medicatie en dosiswijzigingen'],
-  ['alcohol', 'Alcohol'],
-  ['slaap', 'Slaap'],
-  ['werk', 'Werkuren'],
-  ['dagen', 'Dag-per-dag overzicht'],
-  ['notities', 'Notities in het dagoverzicht'],
+// Onderdelen van het PDF-rapport, in groepen; [sleutel, label, geschatte pagina's]
+const RAPPORT_GROEPEN = [
+  ['Overzicht', [['samenvatting', 'Samenvatting per dagdeel (gemiddelde, mediaan, spreiding)', 0.3], ['weekdag', 'Gemiddelde per weekdag', 0.1]]],
+  ['Grafieken', [['verloop', 'Verloop van je energie (met de lagen die je bij de grafiek koos)', 0.45], ['kleurblok', 'Tijd per kleurblok', 0.3], ['kalender', 'Kalender', 0.6]]],
+  ['Voor de arts', [['vragen', 'Vragen voor mijn arts', 0.5]]],
+  ['Analyses', [['schema', 'Vaste medicatie en dosiswijzigingen', 0.7], ['medicatie', 'Medicatie indien nodig (met effect)', 1], ['slaap', 'Slaap', 0.6], ['werk', 'Werkuren', 0.7], ['alcohol', 'Alcohol', 0.5], ['verbanden', 'Verbanden tussen variabelen (je keuze bij Statistiek)', 1.5]]],
+  ['Toelichting', [['interpretaties', 'Interpretaties en valkuilen bij de analyses', 0]]],
+  ['Dagoverzicht', [['dagen', 'Dag-per-dag overzicht', 0], ['notities', 'Notities in het dagoverzicht', 0]]],
 ];
+const RAPPORT_SLEUTELS = RAPPORT_GROEPEN.flatMap(([, l]) => l.map(([k]) => k));
+const RAPPORT_ONDERDELEN = RAPPORT_GROEPEN.flatMap(([, l]) => l.map(([k, t]) => [k, t]));
+const RAPPORT_KORT = { samenvatting: true, verloop: true, vragen: true, schema: true, medicatie: true, slaap: true, interpretaties: false };
 let rapportOpen = false;
 function rapportOpties() {
   const inst = instellingen();
-  if (!inst.rapport) inst.rapport = { samenvatting: true, grafieken: true, medicatie: true, dagen: true, notities: false };
-  ['schema', 'alcohol', 'vragen', 'werk', 'slaap', 'verbanden'].forEach((k) => { if (inst.rapport[k] == null) inst.rapport[k] = true; });
-  return inst.rapport;
+  if (!inst.rapport) inst.rapport = { samenvatting: true, medicatie: true, dagen: true, notities: false };
+  const o = inst.rapport;
+  // overgang van de oude keuze "Grafieken" naar aparte grafieken
+  if (o.grafieken != null) { ['verloop', 'kleurblok', 'kalender'].forEach((k) => { if (o[k] == null) o[k] = o.grafieken; }); delete o.grafieken; }
+  if (o.weekdag == null) o.weekdag = o.samenvatting !== false;
+  RAPPORT_SLEUTELS.forEach((k) => { if (o[k] == null) o[k] = k !== 'notities'; });
+  return o;
+}
+// Ruwe schatting van het aantal pagina's
+function schatPaginas(o, p) {
+  const dagen = dagenTussen(p.van, p.tot).length;
+  let n = 0.2;
+  RAPPORT_GROEPEN.forEach(([, l]) => l.forEach(([k, , pag]) => { if (o[k]) n += pag; }));
+  if (o.kalender) n += Math.max(0, dagen / 7 * 0.03 - 0.4);
+  if (o.interpretaties) n += ['schema', 'medicatie', 'slaap', 'werk', 'alcohol', 'verbanden'].filter((k) => o[k]).length * 0.35;
+  if (o.dagen) n += (Object.keys(data.dagen).filter((d) => d >= p.van && d <= p.tot).length / 28) * (o.notities ? 1.6 : 1);
+  return Math.max(1, Math.round(n));
 }
 
 function tekenRapportKaart() {
   const el = document.getElementById('rapportkaart');
   if (!el) return;
   if (!rapportOpen) {
-    el.innerHTML = `<div class="kaartkop"><h2 style="margin:0">PDF-rapport</h2><button type="button" id="rapportopen">Maken…</button></div>
+    el.innerHTML = `<div class="kaartkop"><h2 style="margin:0">PDF-rapport</h2><button type="button" id="rapportopen">Inhoud kiezen en maken…</button></div>
       <p class="klein">Een overzicht van de gekozen periode om te bewaren of te delen.</p>`;
     document.getElementById('rapportopen').addEventListener('click', () => { rapportOpen = true; tekenRapportKaart(); });
     return;
   }
   const o = rapportOpties();
   const p = berekenPeriode();
+  const aantal = RAPPORT_SLEUTELS.filter((k) => o[k] && k !== 'interpretaties' && k !== 'notities').length;
   el.innerHTML = `<h2>PDF-rapport</h2>
     <p class="klein" style="margin-top:0">Periode: ${datumKort(p.van)} ${ontleed(p.van).getFullYear()} – ${datumKort(p.tot)} ${ontleed(p.tot).getFullYear()}. Kies hierboven een andere periode als je wilt.</p>
-    ${RAPPORT_ONDERDELEN.map(([k, l]) => `<label class="vink"><input type="checkbox" data-o="${k}" ${o[k] ? 'checked' : ''} ${k === 'notities' && !o.dagen ? 'disabled' : ''}> ${l}</label>`).join('')}
+    <div class="chips wrap rapportsnel"><button type="button" data-snel="alles">Alles</button><button type="button" data-snel="niets">Niets</button><button type="button" data-snel="kort">Kort voor de arts</button></div>
+    ${RAPPORT_GROEPEN.map(([groep, lijst]) => `
+      <div class="rapportgroep"><div class="rapportgroep-titel">${groep}</div>
+      ${lijst.map(([k, l]) => `<label class="vink"><input type="checkbox" data-o="${k}" ${o[k] ? 'checked' : ''} ${k === 'notities' && !o.dagen ? 'disabled' : ''}> ${l}</label>`).join('')}</div>`).join('')}
+    <p class="rapportschatting">${aantal ? `${aantal} ${aantal === 1 ? 'onderdeel' : 'onderdelen'} gekozen · ongeveer ${schatPaginas(o, p)} ${schatPaginas(o, p) === 1 ? 'pagina' : "pagina's"}` : 'Kies minstens één onderdeel.'}</p>
     <div class="knoppen">
       <button type="button" id="rapportsluit">Annuleren</button>
       <button type="button" class="primair" id="rapportmaak">Maak PDF</button>
@@ -2433,6 +2451,13 @@ function tekenRapportKaart() {
     <p class="status" id="rapportstatus"></p>
     <p class="klein">De app maakt de PDF (dit duurt enkele seconden). Daarna opent het deelmenu: kies <b>Bewaar in Bestanden</b>, Mail of WhatsApp.</p>`;
   el.querySelectorAll('[data-o]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.o] = c.checked; bewaar(); tekenRapportKaart(); }));
+  el.querySelectorAll('[data-snel]').forEach((b) => b.addEventListener('click', () => {
+    RAPPORT_SLEUTELS.forEach((k) => {
+      o[k] = b.dataset.snel === 'alles' ? k !== 'notities' : b.dataset.snel === 'niets' ? false : !!RAPPORT_KORT[k];
+    });
+    bewaar(); tekenRapportKaart();
+  }));
+  if (!aantal) document.getElementById('rapportmaak').disabled = true;
   document.getElementById('rapportsluit').addEventListener('click', () => { rapportOpen = false; tekenRapportKaart(); });
   document.getElementById('rapportmaak').addEventListener('click', () => maakRapport());
 }
@@ -2457,29 +2482,32 @@ function bouwRapport(o = rapportOpties()) {
     </header>
     ${o.samenvatting ? `
     <section class="rsectie">
-      <h2>Samenvatting</h2>
+      <h2>Samenvatting per dagdeel</h2>
       <table class="rtabel">
         <thead><tr><th></th><th>n</th><th>gemiddelde</th><th>mediaan</th><th>min</th><th>max</th><th>sd</th></tr></thead>
         <tbody>${[...DELEN.map((d) => [d.label, perDeel[d.key]]), ['Daggemiddelde', dagGem]].map(([l, a]) => `
           <tr><td>${l}</td><td>${a.length}</td>${vakGem(gem(a))}<td>${fmt(mediaan(a))}</td><td>${a.length ? fmtKort(Math.min(...a)) : '–'}</td><td>${a.length ? fmtKort(Math.max(...a)) : '–'}</td><td>${fmt(sd(a))}</td></tr>`).join('')}</tbody>
       </table>
-      <h3>Gemiddelde per weekdag</h3>
+    </section>` : ''}
+    ${o.weekdag ? `
+    <section class="rsectie">
+      <h2>Gemiddelde per weekdag</h2>
       <table class="rtabel"><thead><tr>${WEEKDAGEN.map((w) => `<th>${w}</th>`).join('')}</tr></thead>
         <tbody><tr>${WEEKDAGEN.map((_, i) => vakGem(gem(ingevuld.filter((x) => weekdagIdx(x.datum) === i).map((x) => x.gem)))).join('')}</tr></tbody></table>
     </section>` : ''}
-    ${o.grafieken && ingevuld.length ? `
+    ${o.verloop && ingevuld.length ? `
     <section class="rsectie grafiek"><h2>Verloop daggemiddelde</h2><div id="r-verloop"></div>
-      <p class="rklein">${[grafiekLagen().data ? 'lijn: daggemiddelde' : '', grafiekLagen().gem7 && rijen.length >= 14 ? 'blauwe stippellijn: 7-daags gemiddelde' : '', grafiekLagen().dosis && schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? 'blauwe lijn met ▼: dosiswijziging' : '', grafiekLagen().nood && rijen.some((x) => x.med.length) ? 'roze stippellijn: noodmedicatie' : ''].filter(Boolean).join(' · ')}</p></section>
-    <section class="rsectie grafiek"><h2>Tijd per kleurblok</h2><div id="r-verdeling"></div></section>
-    <section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
+      <p class="rklein">${[grafiekLagen().data ? 'lijn: daggemiddelde' : '', grafiekLagen().gem7 && rijen.length >= 14 ? 'blauwe stippellijn: 7-daags gemiddelde' : '', grafiekLagen().dosis && schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? 'blauwe lijn met ▼: dosiswijziging' : '', grafiekLagen().nood && rijen.some((x) => x.med.length) ? 'roze stippellijn: noodmedicatie' : ''].filter(Boolean).join(' · ')}</p></section>` : ''}
+    ${o.kleurblok && ingevuld.length ? '<section class="rsectie grafiek"><h2>Tijd per kleurblok</h2><div id="r-verdeling"></div></section>' : ''}
+    ${o.kalender && ingevuld.length ? `<section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
       <p class="rklein">Per dag van boven naar onder: voormiddag, namiddag, avond. Wit bolletje: medicatie genomen.</p></section>` : ''}
     ${o.vragen ? '<div id="r-vragen"></div>' : ''}
-    ${o.verbanden ? '<div id="r-verbanden"></div>' : ''}
     ${o.schema ? '<div id="r-schema"></div>' : ''}
     ${o.medicatie ? '<div id="r-med"></div>' : ''}
-    ${o.alcohol ? '<div id="r-alc"></div>' : ''}
     ${o.slaap ? '<div id="r-slaap"></div>' : ''}
     ${o.werk ? '<div id="r-werk"></div>' : ''}
+    ${o.alcohol ? '<div id="r-alc"></div>' : ''}
+    ${o.verbanden ? '<div id="r-verbanden"></div>' : ''}
     ${o.dagen ? `
     <section class="rsectie-los">
       <h2>Dag per dag</h2>
@@ -2494,11 +2522,9 @@ function bouwRapport(o = rapportOpties()) {
     </section>` : ''}
     <footer class="rvoet">Gemaakt op ${new Date().toLocaleString('nl-BE')} met Energiedagboek ${VERSIE} · © 2026 ${escapeHtml(RECHTHEBBENDE)}. Dit rapport bevat geen medisch advies.</footer>`;
 
-  if (o.grafieken && ingevuld.length) {
-    grafiekVerloop(document.getElementById('r-verloop'), rijen, 'gem');
-    grafiekVerdeling(document.getElementById('r-verdeling'), perDeel);
-    grafiekKalender(document.getElementById('r-kalender'), rijen);
-  }
+  if (o.verloop && ingevuld.length) grafiekVerloop(document.getElementById('r-verloop'), rijen, 'gem');
+  if (o.kleurblok && ingevuld.length) grafiekVerdeling(document.getElementById('r-verdeling'), perDeel);
+  if (o.kalender && ingevuld.length) grafiekKalender(document.getElementById('r-kalender'), rijen);
   if (o.medicatie) tekenMedStats(rijen, ingevuld, document.getElementById('r-med'));
   if (o.schema) tekenSchemaStats(rijen, document.getElementById('r-schema'));
   if (o.vragen) tekenArtsVragen(rijen, document.getElementById('r-vragen'), true);
@@ -2508,6 +2534,8 @@ function bouwRapport(o = rapportOpties()) {
   if (o.slaap) tekenSlaapStats(rijen, ingevuld, document.getElementById('r-slaap'));
   // geen farmacologische uitleg of bronvermeldingen in het rapport
   r.querySelectorAll('.kennisnoot').forEach((e) => e.remove());
+  // interpretaties alleen als je ze aanvinkte
+  if (o.interpretaties === false) r.querySelectorAll('details.conclusie').forEach((e) => e.remove());
   r.querySelectorAll('#r-med .kaart, #r-schema .kaart, #r-alc .kaart, #r-werk .kaart, #r-slaap .kaart, #r-vragen .kaart, #r-verbanden .kaart').forEach((k) => { k.className = 'rsectie'; });
 }
 
