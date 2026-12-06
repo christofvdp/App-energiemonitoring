@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.25.0';
+const VERSIE = '0.25.1';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -407,6 +407,7 @@ function tekenMedInstellingen() {
 /* ------------------------------------------------------------------ */
 const PERIODES = [
   { id: '7', label: '7 dagen' },
+  { id: '14', label: '14 dagen' },
   { id: '30', label: '30 dagen' },
   { id: '90', label: '3 maanden' },
   { id: '365', label: '1 jaar' },
