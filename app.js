@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.23.0';
+const VERSIE = '0.24.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -508,8 +508,9 @@ function tekenStats() {
       <div class="chips" id="reekschips">
         ${[['gem', 'Daggemiddelde'], ...DELEN.map((d) => [d.key, d.label])].map(([k, l]) => `<button type="button" data-r="${k}" class="${reeksKeuze === k ? 'aan' : ''}">${l}</button>`).join('')}
       </div>
+      <div class="lagenkeuze">${GRAFIEK_LAGEN.map(([k, l]) => `<label class="laagvink"><input type="checkbox" data-laag="${k}" ${grafiekLagen()[k] ? 'checked' : ''}><span class="laagicoon ${k}"></span>${l}</label>`).join('')}</div>
       <div class="grafiek" id="g-verloop"></div>
-      <div class="legendrij"><span><i></i>${reeksKeuze === 'gem' ? 'Daggemiddelde' : DELEN.find((d) => d.key === reeksKeuze).label}</span>${rijen.length >= 14 ? '<span><i class="stippel"></i>7-daags voortschrijdend gemiddelde</span>' : ''}${rijen.some((r) => r.med.length) ? '<span><i class="noodleg"></i>noodmedicatie</span>' : ''}${schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? '<span style="color:var(--accent)">▼ dosiswijziging</span>' : ''}</div>
+      ${rijen.length < 14 && grafiekLagen().gem7 ? '<p class="klein">Het 7-daags gemiddelde verschijnt vanaf een periode van 14 dagen.</p>' : ''}
       <p class="klein">Bolletjes hebben de kleur van hun blok. Tik op de grafiek voor details.</p>
       <div id="concl-trend"></div>
     </div>
@@ -573,6 +574,11 @@ function tekenStats() {
     </div>` : ''}`;
 
   el.querySelectorAll('#reekschips button').forEach((b) => b.addEventListener('click', () => { reeksKeuze = b.dataset.r; tekenStats(); }));
+  el.querySelectorAll('[data-laag]').forEach((c) => c.addEventListener('change', () => {
+    grafiekLagen()[c.dataset.laag] = c.checked; bewaar();
+    const g = document.getElementById('g-verloop'); g.innerHTML = '';
+    grafiekVerloop(g, rijen, reeksKeuze);
+  }));
   document.getElementById('g-verloop').innerHTML = '';
   grafiekVerloop(document.getElementById('g-verloop'), rijen, reeksKeuze);
   document.getElementById('concl-trend').innerHTML = conclusieTrend(rijen.map((r) => (reeksKeuze === 'gem' ? r.gem : r[reeksKeuze])));
@@ -816,7 +822,14 @@ function toonDagDetail(datum) {
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { const p = document.getElementById('dagdetail'); if (p && !p.hidden) { p.hidden = true; document.body.classList.remove('dd-open'); } } });
 
 /* Lijngrafiek van één reeks over de tijd */
-function grafiekVerloop(houder, rijen, sleutel) {
+// Welke lagen de verloopgrafiek toont (aan te vinken boven de grafiek, onthouden)
+const GRAFIEK_LAGEN = [['data', 'Alle data'], ['gem7', '7-daags gemiddelde'], ['dosis', 'Dosiswijzigingen'], ['nood', 'Noodmedicatie']];
+function grafiekLagen() {
+  const inst = instellingen();
+  if (!inst.grafiekLagen) inst.grafiekLagen = { data: true, gem7: true, dosis: true, nood: true };
+  return inst.grafiekLagen;
+}
+function grafiekVerloop(houder, rijen, sleutel, lagen = grafiekLagen()) {
   const W = 340, H = 216, L = 26, R = 8, T = 8, B = 28;
   const s = svg(W, H);
   const x = (i) => L + (rijen.length === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (rijen.length - 1));
@@ -845,10 +858,10 @@ function grafiekVerloop(houder, rijen, sleutel) {
   // lijn (met onderbrekingen waar niets is ingevuld)
   let d = ''; let pen = false;
   waarden.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); pen = true; });
-  if (d) el('path', { d, class: 'lijn' }, s);
+  if (d && lagen.data) el('path', { d, class: 'lijn' }, s);
 
   // 7-daags voortschrijdend gemiddelde
-  if (rijen.length >= 14) {
+  if (rijen.length >= 14 && lagen.gem7) {
     let d2 = ''; let pen2 = false;
     waarden.forEach((_, i) => {
       const venster = waarden.slice(Math.max(0, i - 6), i + 1).filter((v) => v != null);
@@ -860,7 +873,7 @@ function grafiekVerloop(houder, rijen, sleutel) {
 
   // verticale stippellijnen bij dosiswijzigingen van vaste medicatie
   const idx = Object.fromEntries(rijen.map((r, i) => [r.datum, i]));
-  schemaLijst().forEach((w) => {
+  if (lagen.dosis) schemaLijst().forEach((w) => {
     if (idx[w.datum] == null) return;
     const xx = x(idx[w.datum]);
     el('line', { x1: xx, x2: xx, y1: T, y2: y(0), stroke: 'var(--accent)', 'stroke-width': 1.5, 'stroke-dasharray': '2 3' }, s);
@@ -868,15 +881,19 @@ function grafiekVerloop(houder, rijen, sleutel) {
   });
 
   // lichtroze stippellijn op dagen met noodmedicatie (achter de lijn en de punten)
-  const lijnLaag = s.querySelector('path.lijn');
-  rijen.forEach((r, i) => {
+  const lijnLaag = s.querySelector('path.lijn, path.gemlijn');
+  if (lagen.nood) rijen.forEach((r, i) => {
     if (!r.med.length) return;
     const lijn = el('line', { x1: x(i), x2: x(i), y1: T, y2: y(0), stroke: '#f4a7bb', 'stroke-width': 1.5, 'stroke-dasharray': '2 3', class: 'noodlijn' });
     if (lijnLaag) s.insertBefore(lijn, lijnLaag); else s.appendChild(lijn);
   });
 
   const puntR = rijen.length > 120 ? 2.5 : rijen.length > 45 ? 3.5 : 4.5;
-  waarden.forEach((v, i) => { if (v != null) el('circle', { cx: x(i), cy: y(v), r: puntR, fill: kleurVan(Math.round(v)), class: 'punt' }, s); });
+  if (lagen.data) waarden.forEach((v, i) => { if (v != null) el('circle', { cx: x(i), cy: y(v), r: puntR, fill: kleurVan(Math.round(v)), class: 'punt' }, s); });
+  if (!lagen.data && !(lagen.gem7 && rijen.length >= 14)) {
+    const t = el('text', { x: (L + W - R) / 2, y: T + (H - T - B) / 2, 'text-anchor': 'middle', style: 'font-size:11px' }, s);
+    t.textContent = lagen.gem7 ? 'Het 7-daags gemiddelde vraagt minstens 14 dagen' : 'Vink "Alle data" of het 7-daags gemiddelde aan';
+  }
 
   // aanraaklaag met kruislijn
   const kruis = el('line', { y1: T, y2: H - B, class: 'kruis', visibility: 'hidden' }, s);
@@ -2452,7 +2469,7 @@ function bouwRapport(o = rapportOpties()) {
     </section>` : ''}
     ${o.grafieken && ingevuld.length ? `
     <section class="rsectie grafiek"><h2>Verloop daggemiddelde</h2><div id="r-verloop"></div>
-      <p class="rklein">Lijn: daggemiddelde${rijen.length >= 14 ? ' · stippellijn: 7-daags gemiddelde' : ''}${rijen.some((x) => x.med.length) ? ' · roze stippellijn: noodmedicatie' : ''}</p></section>
+      <p class="rklein">${[grafiekLagen().data ? 'lijn: daggemiddelde' : '', grafiekLagen().gem7 && rijen.length >= 14 ? 'blauwe stippellijn: 7-daags gemiddelde' : '', grafiekLagen().dosis && schemaLijst().some((w) => w.datum >= p.van && w.datum <= p.tot) ? 'blauwe lijn met ▼: dosiswijziging' : '', grafiekLagen().nood && rijen.some((x) => x.med.length) ? 'roze stippellijn: noodmedicatie' : ''].filter(Boolean).join(' · ')}</p></section>
     <section class="rsectie grafiek"><h2>Tijd per kleurblok</h2><div id="r-verdeling"></div></section>
     <section class="rsectie grafiek rkal"><h2>Kalender</h2><div id="r-kalender"></div>
       <p class="rklein">Per dag van boven naar onder: voormiddag, namiddag, avond. Wit bolletje: medicatie genomen.</p></section>` : ''}
