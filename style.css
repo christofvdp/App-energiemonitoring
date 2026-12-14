@@ -479,3 +479,12 @@ body.bg-blad .chips button:not(.aan) { background: rgba(255,255,255,.92); }
 .rapportsnel { margin-top: 8px; }
 .rapportschatting { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 .vink input { flex: none; }
+
+/* Codescherm voor beveiligde deellinks: dekt de hele app af */
+body.codeslot { overflow: hidden; }
+#codescherm { position: fixed; inset: 0; z-index: 1000; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; }
+#codescherm .codekaart { background: var(--kaart); border-radius: 16px; padding: 20px; max-width: 420px; width: 100%; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+#codescherm h2 { margin-top: 0; }
+#codescherm input { width: 100%; box-sizing: border-box; font-size: 22px; letter-spacing: .12em; text-align: center; padding: 10px; text-transform: uppercase; }
+#codescherm .codefout { color: var(--rood); margin: 8px 0 0; }
+#codescherm .codefout[hidden] { display: none; }
