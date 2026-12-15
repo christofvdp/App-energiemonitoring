@@ -495,3 +495,5 @@ body.codeslot { overflow: hidden; }
 #codescherm input { width: 100%; box-sizing: border-box; font-size: 22px; letter-spacing: .12em; text-align: center; padding: 10px; text-transform: uppercase; }
 #codescherm .codefout { color: var(--rood); margin: 8px 0 0; }
 #codescherm .codefout[hidden] { display: none; }
+.kortvak { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--accent); display: grid; gap: 4px; font-size: 13px; color: var(--zacht); }
+.kortvak b { font-size: 20px; color: var(--accent); word-break: break-all; }

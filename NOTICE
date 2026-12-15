@@ -24,3 +24,12 @@ bronvermelding (auteurs, jaar, titel, tijdschrift, DOI). De citaten worden
 gebruikt ter verantwoording en validatie van de samenvattingen. Het
 auteursrecht op die publicaties en citaten blijft bij de respectieve auteurs
 en uitgevers. De selectie, ordening en samenvatting zijn van de Rechthebbende.
+
+----------------------------------------------------------------------
+Externe dienst voor korte links
+----------------------------------------------------------------------
+Bij "Delen met behandelaar" kan de app een korte link maken via is.gd
+(reserve: v.gd). Dat gebeurt alleen voor links met paswoord: de gegevens
+worden eerst op het toestel versleuteld (AES-256-GCM, sleutel afgeleid van
+het paswoord met PBKDF2), zodat bij de verkorter alleen onleesbare tekst
+terechtkomt. Het paswoord wordt nooit verstuurd.
