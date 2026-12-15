@@ -2942,32 +2942,84 @@ async function maakDeelLink() {
   window.__laatsteDeelLink = link; // voor testen
 }
 
-// Bij het openen van de app via een deellink
-async function verwerkDeelLink() {
-  if (!location.hash.startsWith('#deel=')) return;
-  const deel = location.hash.slice(6);
-  history.replaceState(null, '', location.pathname + location.search); // gegevens niet in de adresbalk laten staan
-  await openGedeeldeGegevens(deel);
+// Bij het openen van de app via een deellink.
+// Een eigen codescherm in de pagina (geen prompt/alert): sommige mail-apps en
+// ingebouwde browsers tonen geen prompt, waardoor de ontvanger anders het lege
+// invulscherm zag. Zolang de code niet klopt, blijft de app afgedekt.
+const DEEL_WACHT_SLEUTEL = 'energiedagboek.deelwacht';
+function deelScherm(html) {
+  let el = document.getElementById('codescherm');
+  if (!el) { el = document.createElement('div'); el.id = 'codescherm'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); document.body.appendChild(el); }
+  el.innerHTML = `<div class="codekaart"><h2>Gedeeld energiedagboek</h2>${html}</div>`;
+  document.body.classList.add('codeslot');
+  return el;
 }
-// Geplakte tekst: de volledige link, of enkel het deel na #deel=
+function sluitDeelScherm() {
+  const el = document.getElementById('codescherm'); if (el) el.remove();
+  document.body.classList.remove('codeslot');
+}
+function deelFout(tekst) {
+  try { sessionStorage.removeItem(DEEL_WACHT_SLEUTEL); } catch {}
+  const el = deelScherm(`<p>${escapeHtml(tekst)}</p><div class="knoppen"><button type="button" class="primair" id="codesluit">Sluiten</button></div>`);
+  el.querySelector('#codesluit').addEventListener('click', sluitDeelScherm);
+}
+function vraagDeelCode(poging) {
+  return new Promise((klaar) => {
+    const el = deelScherm(`
+      <p>Deze gegevens zijn beveiligd. Geef de code die je apart kreeg (bv. ABCD-EF23).</p>
+      <form id="codeform" autocomplete="off">
+        <input id="codeinvoer" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EF23" aria-label="Code">
+        <p class="codefout" id="codefout" ${poging ? '' : 'hidden'}>Die code klopt niet. Probeer opnieuw.</p>
+        <div class="knoppen"><button type="submit" class="primair" id="codeok">Openen</button><button type="button" id="codestop">Annuleren</button></div>
+      </form>`);
+    const inv = el.querySelector('#codeinvoer');
+    setTimeout(() => inv.focus(), 50);
+    el.querySelector('#codeform').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const c = inv.value.trim();
+      if (!c) { inv.focus(); return; }
+      el.querySelector('#codeok').disabled = true;
+      el.querySelector('#codeok').textContent = 'Even geduld…';
+      klaar(c);
+    });
+    el.querySelector('#codestop').addEventListener('click', () => klaar(null));
+  });
+}
+async function verwerkDeelLink() {
+  let deel = null;
+  if (location.hash.startsWith('#deel=')) {
+    deel = location.hash.slice(6);
+    try { sessionStorage.setItem(DEEL_WACHT_SLEUTEL, deel); } catch {}
+    history.replaceState(null, '', location.pathname + location.search); // gegevens niet in de adresbalk laten staan
+  } else {
+    try { deel = sessionStorage.getItem(DEEL_WACHT_SLEUTEL); } catch {} // bv. na herladen terwijl de code gevraagd werd
+  }
+  if (!deel) return;
+  await openGedeeldeGegevens(deel, 'link');
+}
+// Geplakte tekst: de volledige link (ook als het mailprogramma hem in stukken brak), of enkel het deel na #deel=
 async function openGeplakteLink(tekst) {
   const t = String(tekst).replace(/\s+/g, '');
   const m = t.match(/#deel=([A-Za-z0-9_-]+)/) || t.match(/^([A-Za-z0-9_-]{40,})$/);
-  if (!m) { alert('Dit lijkt geen volledige link uit de mail. Kopieer de hele link, ook alles na "#deel=".'); return; }
-  await openGedeeldeGegevens(m[1]);
+  if (!m) { deelFout('Dit lijkt geen volledige link uit de mail. Kopieer de hele link, ook alles na "#deel=", en plak hem opnieuw.'); return; }
+  await openGedeeldeGegevens(m[1], 'plakken');
 }
-async function openGedeeldeGegevens(deel) {
-  if (!window.DecompressionStream || !crypto.subtle) { alert('Deze browser kan de gedeelde gegevens niet openen. Gebruik een recente versie van Safari, Chrome, Edge of Firefox.'); return; }
+// Gemeenschappelijk voor link, geplakte link en (versleutelde) bijlage
+async function openGedeeldeGegevens(deel, bron) {
+  deelScherm('<p>Gedeelde gegevens worden geopend…</p>');
+  if (!window.DecompressionStream || !crypto.subtle) { deelFout('Deze browser kan de gedeelde gegevens niet openen. Open de app in een recente versie van Safari, Chrome, Edge of Firefox (niet in de ingebouwde browser van een mail-app).'); return; }
   try {
-    const pak = await linkdeelNaarPak(deel, async (poging) => {
-      const c = prompt(poging ? 'Die code klopt niet. Probeer opnieuw (bv. ABCD-EF23):' : 'Deze gegevens zijn beveiligd. Geef de code die je apart kreeg (bv. ABCD-EF23):');
-      return c == null ? null : c.trim();
-    });
-    if (!pak) return;
+    const pak = await linkdeelNaarPak(deel, vraagDeelCode);
+    if (!pak) { // geannuleerd: niets tonen, niets openen
+      deelFout(bron === 'link' ? 'Het gedeelde dagboek is niet geopend. Klik opnieuw op de link om de code in te geven.' : 'Het gedeelde dagboek is niet geopend.');
+      return;
+    }
     if (pak.soort !== 'deel') throw new Error('Geen gedeeld dagboek');
+    try { sessionStorage.removeItem(DEEL_WACHT_SLEUTEL); } catch {}
+    sluitDeelScherm();
     bewaarGedeeld(pak, true);
   } catch (e) {
-    alert('De link kon niet geopend worden: ' + e.message + '. Misschien is hij onvolledig gekopieerd.');
+    deelFout('Het gedeelde dagboek kon niet geopend worden (' + e.message + '). Misschien is de link onvolledig gekopieerd. Plak de volledige link of open de bijlage.');
   }
 }
 
