@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.25.1';
+const VERSIE = '0.26.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -210,6 +210,7 @@ function tekenDag() {
   elNotitie.readOnly = !!leesmodus;
   elOpgeslagen.textContent = '';
   medFormOpen = false;
+  tekenOntvanger();
   tekenTeller();
   tekenMed();
   tekenAlcohol();
@@ -1192,6 +1193,7 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
   const st = document.getElementById('backupstatus');
   try {
     const d = JSON.parse(await f.text());
+    if (d && d.soort === 'deel-v') { if (confirm('Dit is een gedeeld dagboek van iemand anders, geen backup. Wil je het openen in de leesmodus?')) await openGedeeldeGegevens(d.d); return; }
     if (d && d.soort === 'deel') {
       if (confirm('Dit is een gedeeld dagboek van iemand anders, geen backup. Wil je het openen in de leesmodus (je eigen gegevens blijven onaangeroerd)?')) bewaarGedeeld(d, true);
       return;
@@ -1421,6 +1423,19 @@ function tellerStand() {
   const n = eerste ? dagVerschil(eerste, t) : 0;
   return { n, laatste: null, sinds: eerste, langste: Math.max(langste, n), pct30, vensterDagen: venster.length };
 }
+// Voor behandelaars die de app openen zonder eigen gegevens: meteen naar "Gedeeld dagboek openen"
+function tekenOntvanger() {
+  const el = document.getElementById('ontvangerkaart');
+  if (!el) return;
+  el.hidden = !!leesmodus || Object.keys(eigenData.dagen).length > 0;
+}
+document.getElementById('ontvanger-open').addEventListener('click', () => {
+  toonView('meer');
+  const k = document.getElementById('gedeeldkaart');
+  k.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => { const t = document.getElementById('plaklink'); if (t) t.focus(); }, 400);
+});
+
 function tellerInstellingen() {
   const inst = instellingen();
   if (!inst.teller) inst.teller = { tonen: true, confetti: true };
@@ -2718,8 +2733,7 @@ function tekenDeelKaart() {
     <label class="veld">E-mailadres van de ontvanger<input type="email" id="deel-mail" inputmode="email" autocomplete="email" value="${escapeHtml(o.mail || '')}" placeholder="naam@praktijk.be"></label>
     <label class="vink"><input type="checkbox" id="deel-code" ${o.code === false ? '' : 'checked'}> Beveilig met code (aanbevolen)</label>
     <div class="knoppen">
-      <button type="button" class="primair" id="deel-link">Link maken</button>
-      <button type="button" id="deel-maak">Als bestand delen</button>
+      <button type="button" class="primair" id="deel-link">Klaarmaken om te delen</button>
     </div>
     <p class="status" id="deel-status"></p>
     <div id="deel-resultaat"></div>
@@ -2727,7 +2741,6 @@ function tekenDeelKaart() {
   el.querySelectorAll('[data-deel]').forEach((c) => c.addEventListener('change', () => { o[c.dataset.deel] = c.checked; bewaarEigen(); }));
   document.getElementById('deel-van').addEventListener('change', (e) => { o.van = e.target.value; bewaarEigen(); });
   document.getElementById('deel-naam').addEventListener('change', (e) => { eigenData.meta = { ...(eigenData.meta || {}), naam: e.target.value.trim() }; bewaarEigen(); document.getElementById('deel-titel').placeholder = 'Opvolging ' + e.target.value.trim(); });
-  document.getElementById('deel-maak').addEventListener('click', maakDeelbestand);
   document.getElementById('deel-mail').addEventListener('change', (e) => { o.mail = e.target.value.trim(); bewaarEigen(); });
   document.getElementById('deel-titel').addEventListener('change', (e) => { o.titel = e.target.value.trim(); bewaarEigen(); });
   document.getElementById('deel-code').addEventListener('change', (e) => { o.code = e.target.checked; bewaarEigen(); });
@@ -2890,21 +2903,42 @@ async function maakDeelLink() {
     } catch { return false; }
   };
   const inhoud = pak.inhoud.map((k) => ({ scores: 'energiescores', notities: 'notities', medicatie: 'medicatie indien nodig', schema: 'dosiswijzigingen', alcohol: 'alcohol', werk: 'werkuren', slaap: 'slaap' })[k]).join(', ');
-  const tekst = `Beste,\n\nVia onderstaande link kan je het energiedagboek van ${naam} bekijken: gegevens van ${pak.van} tot ${pak.tot} (${inhoud}).\n\n[plak hier de link]\n\nDe gegevens zitten ${code ? 'versleuteld ' : ''}in de link zelf en openen in je browser in een leesmodus. Je kunt er zelf statistieken, grafieken en PDF-rapporten mee maken. Er wordt niets op een server opgeslagen.\n\n${code ? 'Je hebt ook een code nodig. Die krijg je apart van mij.\n\n' : ''}Met vriendelijke groeten,\n${pak.naam || ''}`;
+  const deelTekst = link.split('#deel=')[1];
+  const tekst = `Beste,\n\nVia de link hieronder kan je het energiedagboek van ${naam} bekijken: gegevens van ${pak.van} tot ${pak.tot} (${inhoud}).\n\n${link}\n\n${code ? 'Je hebt ook een code nodig. Die krijg je apart van mij.\n\n' : ''}Lukt het niet om op de link te klikken?\n1. Open ${APP_URL} in je browser (op computer, tablet of gsm).\n2. Tik of klik op "Gedeeld dagboek openen" (of ga naar Meer > Gedeeld dagboek bekijken).\n3. Kopieer de volledige link hierboven (de hele tekst, ook alles na #deel=) en plak die in het vak "Plak hier de link uit de mail".\n\nDe gegevens zitten ${code ? 'versleuteld ' : ''}in de link zelf en openen in een leesmodus. Je kunt er zelf statistieken, grafieken en PDF-rapporten mee maken. Er wordt niets op een server opgeslagen.\n\nMet vriendelijke groeten,\n${pak.naam || ''}`;
+  // dezelfde (versleutelde) gegevens als bijlage: betrouwbaarder dan een lange link in sommige mailprogramma's
+  const bijlageNaam = `energiedagboek-gedeeld${pak.naam ? '-' + pak.naam.replace(/[^\w-]+/g, '_') : ''}-${pak.tot}.json`;
+  const bijlage = new File([JSON.stringify({ soort: 'deel-v', versie: 2, gemaakt: pak.gemaakt, naam: pak.naam, d: deelTekst })], bijlageNaam, { type: 'application/json' });
   const lang = link.length > 8000;
   res.innerHTML = `
     ${code ? `<div class="codevak">Code voor de ontvanger<b>${code}</b><span class="klein">Geef deze apart door (sms of telefoon), niet in dezelfde mail.</span></div>` : ''}
     ${lang ? `<p class="klein" style="color:var(--rood)">De link is lang (${link.length.toLocaleString('nl-BE')} tekens), vooral door de notities. Sommige mailprogramma's knippen lange links af. Lukt het openen niet, deel dan zonder notities of gebruik "Als bestand delen".</p>` : ''}
-    <ol class="stappen">
-      <li><button type="button" class="primair" id="deel-kopieertitel">Kopieer link “${escapeHtml(titel)}”</button></li>
-      <li>${mail ? `<a class="knop" id="deel-mailknop" href="mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(titel)}&body=${encodeURIComponent(tekst)}">Open mail aan ${escapeHtml(mail)}</a>` : '<span class="klein">Vul hierboven een e-mailadres in en tik opnieuw op <b>Link maken</b>, of plak de link zelf in een bericht.</span>'}</li>
-      <li class="klein">Houd in de mail je vinger op <b>[plak hier de link]</b>, selecteer die tekst en kies <b>Plak</b>. Je ontvanger ziet dan alleen de klikbare titel.</li>
-    </ol>
-    <div class="knoppen"><button type="button" id="deel-kopieer">Kopieer gewone link</button>${code ? '<button type="button" id="deel-kopieercode">Kopieer code</button>' : ''}</div>`;
-  document.getElementById('deel-kopieertitel').addEventListener('click', async () => { st.textContent = (await kopieerMetTitel()) ? `Link "${titel}" gekopieerd ✓. Plak hem in je mail.` : 'Kopiëren met titel lukte niet; gebruik "Kopieer gewone link".'; });
+    <div class="deelkeuze">
+      <div class="deelkeuze-titel">Manier 1 · Mail met link</div>
+      ${mail ? `<a class="knop primair-link" id="deel-mailknop" href="mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(titel)}&body=${encodeURIComponent(tekst)}">✉️ Open mail aan ${escapeHtml(mail)}</a>` : '<p class="klein">Vul hierboven een e-mailadres in en tik opnieuw op <b>Klaarmaken om te delen</b>, of kopieer de link en plak hem zelf in een bericht.</p>'}
+      <p class="klein">De mail bevat de volledige link én uitleg voor als klikken niet lukt: je ontvanger kan de link dan in de app plakken.</p>
+    </div>
+    <div class="deelkeuze">
+      <div class="deelkeuze-titel">Manier 2 · Als bijlage (het betrouwbaarst)</div>
+      <button type="button" id="deel-bijlage">📎 Delen als ${code ? 'versleutelde ' : ''}bijlage</button>
+      <p class="klein">Je kiest Mail en vult het adres in. Je ontvanger opent de app, kiest <b>Gedeeld dagboek openen</b> en opent de bijlage${code ? ' met de code' : ''}.</p>
+    </div>
+    <div class="knoppen"><button type="button" id="deel-kopieer">Kopieer volledige link</button>${code ? '<button type="button" id="deel-kopieercode">Kopieer code</button>' : ''}</div>
+    <details class="vb-extra"><summary>Liever een klikbare titel in plaats van de lange link?</summary>
+      <p class="klein">Tik op de knop en plak de titel in je mail over de lange link. Let op: sommige mailprogramma's (vooral in de zorg) verwijderen zo'n verborgen link, waardoor je ontvanger alleen tekst ziet. Laat de volledige link en de uitleg daarom altijd in de mail staan.</p>
+      <button type="button" id="deel-kopieertitel">Kopieer link “${escapeHtml(titel)}”</button>
+    </details>`;
+  document.getElementById('deel-kopieertitel').addEventListener('click', async () => { st.textContent = (await kopieerMetTitel()) ? `Link "${titel}" gekopieerd ✓. Plak hem in je mail.` : 'Kopiëren met titel lukte niet; gebruik "Kopieer volledige link".'; });
+  document.getElementById('deel-bijlage').addEventListener('click', async () => {
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [bijlage] })) await navigator.share({ files: [bijlage], title: titel, text: `${titel}: open de app (${APP_URL}), kies "Gedeeld dagboek openen" en open deze bijlage.${code ? ' De code krijg je apart.' : ''}` });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(bijlage); a.download = bijlageNaam; document.body.appendChild(a); a.click(); a.remove(); }
+      st.textContent = 'Bijlage klaar ✓';
+    } catch (e) { if (e.name !== 'AbortError') st.textContent = 'Delen mislukt: ' + e.message; }
+  });
+  window.__laatsteBijlage = bijlage; // voor testen
   document.getElementById('deel-kopieer').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); st.textContent = 'Link gekopieerd ✓'; } catch { st.textContent = 'Kopiëren lukte niet.'; } });
   if (code) document.getElementById('deel-kopieercode').addEventListener('click', async () => { try { await navigator.clipboard.writeText(code); st.textContent = 'Code gekopieerd ✓'; } catch { st.textContent = 'Kopiëren lukte niet.'; } });
-  st.textContent = `Link gemaakt ✓ (${Object.keys(pak.data.dagen).length} dagen, ${link.length.toLocaleString('nl-BE')} tekens). Volg de stappen hieronder.`;
+  st.textContent = `Klaar ✓ (${Object.keys(pak.data.dagen).length} dagen). Kies hieronder hoe je deelt.`;
   window.__laatsteDeelLink = link; // voor testen
 }
 
@@ -2913,6 +2947,16 @@ async function verwerkDeelLink() {
   if (!location.hash.startsWith('#deel=')) return;
   const deel = location.hash.slice(6);
   history.replaceState(null, '', location.pathname + location.search); // gegevens niet in de adresbalk laten staan
+  await openGedeeldeGegevens(deel);
+}
+// Geplakte tekst: de volledige link, of enkel het deel na #deel=
+async function openGeplakteLink(tekst) {
+  const t = String(tekst).replace(/\s+/g, '');
+  const m = t.match(/#deel=([A-Za-z0-9_-]+)/) || t.match(/^([A-Za-z0-9_-]{40,})$/);
+  if (!m) { alert('Dit lijkt geen volledige link uit de mail. Kopieer de hele link, ook alles na "#deel=".'); return; }
+  await openGedeeldeGegevens(m[1]);
+}
+async function openGedeeldeGegevens(deel) {
   if (!window.DecompressionStream || !crypto.subtle) { alert('Deze browser kan de gedeelde gegevens niet openen. Gebruik een recente versie van Safari, Chrome, Edge of Firefox.'); return; }
   try {
     const pak = await linkdeelNaarPak(deel, async (poging) => {
@@ -2953,7 +2997,9 @@ function tekenGedeeldKaart() {
       <li><div><b>${escapeHtml(x.naam || 'Zonder naam')}</b>${leesmodus && leesmodus.id === x.id ? ' <span class="afl">open</span>' : ''}
         <div class="verschil">gedeeld op ${new Date(x.gemaakt).toLocaleDateString('nl-BE')} · ${datumKort(x.van)} ${x.van.slice(0, 4)} – ${datumKort(x.tot)} ${x.tot.slice(0, 4)} · ${escapeHtml(inhoudTekst(x))}</div></div>
         <div class="acties"><button type="button" data-open="${escapeHtml(x.id)}">Openen</button><button type="button" class="wegknop-g" data-weg-g="${escapeHtml(x.id)}" aria-label="Verwijderen">✕</button></div></li>`).join('')}</ul>` : ''}
-    <div class="knoppen"><label class="knop">Deelbestand openen<input type="file" id="importdeel" accept=".json,application/json" hidden></label></div>`;
+    <label class="veld">Plak hier de link uit de mail<textarea id="plaklink" rows="3" placeholder="https://christofvdp.github.io/App-energiemonitoring/#deel=…"></textarea></label>
+    <div class="knoppen"><button type="button" class="primair" id="plaklink-open">Link openen</button><label class="knop">Bijlage of bestand openen<input type="file" id="importdeel" accept=".json,application/json" hidden></label></div>`;
+  document.getElementById('plaklink-open').addEventListener('click', () => openGeplakteLink(document.getElementById('plaklink').value));
   el.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openLees(b.dataset.open)));
   el.querySelectorAll('[data-weg-g]').forEach((b) => b.addEventListener('click', () => {
     if (!confirm('Dit gedeelde dagboek van dit toestel verwijderen?')) return;
@@ -2966,6 +3012,7 @@ function tekenGedeeldKaart() {
     if (!f) return;
     try {
       const d = JSON.parse(await f.text());
+      if (d && d.soort === 'deel-v') { await openGedeeldeGegevens(d.d); return; }
       if (!d || d.soort !== 'deel') { alert('Dit is geen deelbestand. Een eigen backup zet je terug via "Backup terugzetten".'); return; }
       bewaarGedeeld(d, true);
     } catch (e) { alert('Openen mislukt: ' + e.message); }

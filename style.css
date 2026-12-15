@@ -479,3 +479,10 @@ body.bg-blad .chips button:not(.aan) { background: rgba(255,255,255,.92); }
 .rapportsnel { margin-top: 8px; }
 .rapportschatting { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 .vink input { flex: none; }
+/* ---------- delen: keuzes en ontvanger ---------- */
+.deelkeuze { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--lijn); border-radius: 12px; }
+.deelkeuze-titel { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+.deelkeuze .knop, .deelkeuze button { width: 100%; }
+.knop.primair-link { background: var(--accent); color: var(--accent-tekst); border-color: var(--accent); }
+.kaart.ontvanger { border-color: var(--accent); }
+#plaklink { font-size: 13px; word-break: break-all; }
