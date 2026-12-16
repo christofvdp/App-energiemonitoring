@@ -457,3 +457,4 @@ body.bg-blad .chips button:not(.aan) { background: rgba(255,255,255,.92); }
 .rapportsnel { margin-top: 8px; }
 .rapportschatting { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 .vink input { flex: none; }
+.knop.primair-link { background: var(--accent); color: var(--accent-tekst); border-color: var(--accent); }
