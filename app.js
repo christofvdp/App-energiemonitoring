@@ -4,7 +4,7 @@
 /* Energiedagboek — alle gegevens blijven lokaal op het toestel (localStorage). */
 'use strict';
 
-const VERSIE = '0.27.0';
+const VERSIE = '0.28.0';
 const RECHTHEBBENDE = 'Christof Van de Putte';
 const OPSLAG_SLEUTEL = 'energiedagboek.v1';
 
@@ -344,7 +344,7 @@ function tekenMed() {
     const ruw = document.getElementById('meddosis').value.replace(',', '.').trim();
     const dosis = ruw === '' ? null : Number(ruw);
     if (ruw !== '' && (Number.isNaN(dosis) || dosis < 0)) { alert('Vul een geldige hoeveelheid in, bv. 500 of 0,5.'); return; }
-    const item = { middelId: gekozen.id, naam: gekozen.naam, eenheid: gekozen.eenheid || '', hoeveelheid: dosis, reden: medKeuze.reden, toelichting: document.getElementById('medtoelichting').value.trim(), effect: medKeuze.effect ?? null };
+    const item = { id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), middelId: gekozen.id, naam: gekozen.naam, eenheid: gekozen.eenheid || '', hoeveelheid: dosis, reden: medKeuze.reden, toelichting: document.getElementById('medtoelichting').value.trim(), effect: medKeuze.effect ?? null };
     zetDag(gekozenDatum, { medicatie: [...(dag(gekozenDatum).medicatie || []), item] });
     medFormOpen = false; tekenMed(); tekenMini(); tekenTeller();
   });
@@ -1138,6 +1138,7 @@ function tekenMeer() {
   const lb = data.meta && data.meta.laatsteBackup;
   const aantal = Object.keys(data.dagen).length;
   document.getElementById('laatstebackup').textContent = `${aantal} dagen opgeslagen. ` + (lb ? `Laatste backup: ${new Date(lb).toLocaleString('nl-BE')}.` : 'Nog nooit een backup gemaakt.');
+  tekenSyncInfo();
   document.getElementById('versie').textContent = `Energiedagboek versie ${VERSIE} · © 2026 ${RECHTHEBBENDE}`;
   document.getElementById('copyright').textContent = `Energiedagboek © 2026 ${RECHTHEBBENDE}. Alle rechten voorbehouden.`;
 }
@@ -1204,17 +1205,124 @@ document.getElementById('importeer').addEventListener('change', async (ev) => {
     const keuze = confirm(`Bestand met ${n} dagen${ns ? ` en ${ns} medicatiewijzigingen` : ''} gevonden.\n\nOK = samenvoegen met wat er nu staat. Scores uit het bestand vullen aan of vervangen, notities en medicatie worden toegevoegd. Niets wordt gewist.\nAnnuleren = niets doen.`);
     if (!keuze) return;
     for (const s in d.dagen) data.dagen[s] = voegDagSamen(data.dagen[s], d.dagen[s]);
-    if (d.instellingen) {
-      const inst = instellingen();
-      (d.instellingen.middelen || []).forEach((m) => { if (!inst.middelen.some((x) => x.id === m.id || x.naam === m.naam)) inst.middelen.push(m); });
-      (d.instellingen.redenen || []).forEach((r) => { if (!inst.redenen.includes(r)) inst.redenen.push(r); });
-      if (!inst.schema) inst.schema = [];
-      (d.instellingen.schema || []).forEach((w) => { if (!inst.schema.some((x) => x.id === w.id || (x.datum === w.datum && x.middel === w.middel))) inst.schema.push(w); });
-    }
+    voegInstellingenSamen(d.instellingen);
     bewaar(); tekenMeer();
     st.textContent = `${n} dagen${ns ? ` en ${ns} medicatiewijzigingen` : ''} teruggezet ✓`;
   } catch (e) {
     st.textContent = 'Terugzetten mislukt: ' + e.message;
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* Synchroniseren tussen toestellen via één bestand in iCloud Drive    */
+/* ------------------------------------------------------------------ */
+// Een webpagina mag niet zelf in iCloud schrijven. Daarom: (1) het sync-bestand openen
+// en samenvoegen, (2) het samengevoegde geheel terug bewaren via "Bewaar in Bestanden".
+// Samenvoegen gaat per veld: de recentst gewijzigde dag wint per veld, lege velden worden
+// aangevuld, notities en medicatie worden nooit weggegooid. Er wordt dus niets gewist.
+const SYNC_NAAM = 'energiedagboek-sync.json';
+
+function voegSyncDagSamen(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const ta = a.gewijzigd || '', tb = b.gewijzigd || '';
+  const [oud, nieuw] = tb >= ta ? [a, b] : [b, a];
+  const uit = { ...oud, ...nieuw };
+  [...DELEN.map((d) => d.key), 'alcohol', 'werk', 'slaap'].forEach((k) => { uit[k] = nieuw[k] != null ? nieuw[k] : (oud[k] != null ? oud[k] : null); });
+  const n1 = (oud.notitie || '').trim(), n2 = (nieuw.notitie || '').trim();
+  uit.notitie = n1 === n2 || !n1 || n2.includes(n1) ? n2 : !n2 || n1.includes(n2) ? n1 : n1 + '\n' + n2;
+  // Elke inname telt apart: twee gelijke innames op één dag blijven er twee.
+  const sleutel = (m) => m.id || [m.naam, m.hoeveelheid, m.eenheid, m.reden, m.toelichting].join('|');
+  const med = [...(nieuw.medicatie || [])];
+  const gebruikt = new Set();
+  (oud.medicatie || []).forEach((m) => {
+    const i = med.findIndex((x, j) => !gebruikt.has(j) && sleutel(x) === sleutel(m));
+    if (i < 0) { med.push(m); gebruikt.add(med.length - 1); return; }
+    gebruikt.add(i);
+    med[i] = { ...m, ...med[i], effect: med[i].effect ?? m.effect, effectNotitie: med[i].effectNotitie || m.effectNotitie };
+  });
+  uit.medicatie = med;
+  if (!(a.demo && b.demo)) delete uit.demo;
+  uit.gewijzigd = tb >= ta ? tb : ta;
+  return uit;
+}
+
+// Dagen vergelijken zonder te letten op volgorde of lege velden.
+const vergelijkbaar = (e) => JSON.stringify(Object.keys(e).sort().filter((k) => k !== 'gewijzigd' && e[k] != null && e[k] !== '' && !(Array.isArray(e[k]) && !e[k].length)).map((k) => [k, e[k]]));
+
+function voegInstellingenSamen(van) {
+  if (!van) return;
+  const inst = instellingen();
+  (van.middelen || []).forEach((m) => { if (!inst.middelen.some((x) => x.id === m.id || x.naam === m.naam)) inst.middelen.push(m); });
+  (van.redenen || []).forEach((r) => { if (!inst.redenen.includes(r)) inst.redenen.push(r); });
+  if (!inst.schema) inst.schema = [];
+  (van.schema || []).forEach((w) => { if (!inst.schema.some((x) => x.id === w.id || (x.datum === w.datum && x.middel === w.middel))) inst.schema.push(w); });
+}
+
+function tekenSyncInfo() {
+  const m = eigenData.meta || {};
+  const t = (x) => new Date(x).toLocaleString('nl-BE');
+  document.getElementById('laatstesync').textContent = m.syncGelezen || m.syncBewaard
+    ? `Laatst geopend: ${m.syncGelezen ? t(m.syncGelezen) : 'nog nooit'}. Laatst bewaard: ${m.syncBewaard ? t(m.syncBewaard) : 'nog nooit'}.`
+    : 'Nog nooit gesynchroniseerd. Begin op het toestel met de meeste gegevens met stap 2.';
+}
+
+document.getElementById('syncin').addEventListener('change', async (ev) => {
+  const files = [...ev.target.files];
+  ev.target.value = '';
+  if (!files.length) return;
+  const st = document.getElementById('syncstatus');
+  if (leesmodus) { st.textContent = 'Sluit eerst het gedeelde dagboek. Synchroniseren werkt alleen met je eigen gegevens.'; return; }
+  slaNotitieNuOp();
+  try {
+    let nieuw = 0, bijgewerkt = 0, nBestanden = 0, oudste = null;
+    for (const f of files) {
+      const d = JSON.parse(await f.text());
+      if (!d || typeof d.dagen !== 'object' || d.soort === 'deel' || d.soort === 'deel-v') throw new Error(`"${f.name}" is geen sync- of backupbestand.`);
+      for (const s in d.dagen) {
+        const voor = data.dagen[s];
+        const na = voegSyncDagSamen(voor, d.dagen[s]);
+        if (!voor) nieuw++; else if (vergelijkbaar(voor) !== vergelijkbaar(na)) bijgewerkt++;
+        data.dagen[s] = na;
+      }
+      voegInstellingenSamen(d.instellingen);
+      if (d.geexporteerd && (!oudste || d.geexporteerd < oudste)) oudste = d.geexporteerd;
+      nBestanden++;
+    }
+    data.meta = { ...(data.meta || {}), syncGelezen: new Date().toISOString() };
+    if (!bewaar()) return;
+    tekenMeer();
+    st.textContent = `Stap 1 klaar ✓ ${nBestanden > 1 ? nBestanden + ' bestanden samengevoegd. ' : ''}${nieuw} ${nieuw === 1 ? 'dag' : 'dagen'} toegevoegd, ${bijgewerkt} ${bijgewerkt === 1 ? 'dag' : 'dagen'} aangevuld.`
+      + (oudste ? ` Het bestand was bewaard op ${new Date(oudste).toLocaleString('nl-BE')}.` : '')
+      + ' Tik nu op "2. Sync-bestand bewaren".';
+  } catch (e) {
+    st.textContent = 'Openen mislukt: ' + e.message + ' Er is niets veranderd.';
+  }
+});
+
+document.getElementById('syncuit').addEventListener('click', async () => {
+  const st = document.getElementById('syncstatus');
+  if (leesmodus) { st.textContent = 'Sluit eerst het gedeelde dagboek. Synchroniseren werkt alleen met je eigen gegevens.'; return; }
+  slaNotitieNuOp();
+  const m = data.meta || {};
+  // Wie het bestand al eens opende maar het nu (al een tijd) niet deed, krijgt eerst een waarschuwing.
+  if (m.syncGelezen && Date.now() - new Date(m.syncGelezen).getTime() > 30 * 60 * 1000
+    && !confirm('Je hebt stap 1 (sync-bestand openen) niet net gedaan. Als het andere toestel intussen iets bewaarde, ontbreekt dat in het nieuwe bestand (het blijft wel op dat toestel staan).\n\nOK = toch bewaren\nAnnuleren = eerst stap 1 doen')) return;
+  const inhoud = JSON.stringify({ ...data, soort: 'sync', geexporteerd: new Date().toISOString() });
+  const bestand = new File([inhoud], SYNC_NAAM, { type: 'application/json' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [bestand] })) {
+      await navigator.share({ files: [bestand], title: 'Energiedagboek sync' });
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(bestand); a.download = SYNC_NAAM; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+    data.meta = { ...(data.meta || {}), syncBewaard: new Date().toISOString() };
+    bewaar(); tekenMeer();
+    st.textContent = 'Stap 2 klaar ✓ Het sync-bestand is bijgewerkt (als je "Bewaar in Bestanden" koos, met dezelfde map in iCloud Drive).';
+  } catch (e) {
+    if (e.name !== 'AbortError') st.textContent = 'Bewaren mislukt: ' + e.message;
   }
 });
 
