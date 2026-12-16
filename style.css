@@ -305,41 +305,22 @@ details.val summary { font-weight: 500; font-size: 12px; color: #2e7d4f; }
 .artsvragen li .klein { margin-top: 2px; }
 #rapport .artsvragen li { font-size: 10pt; }
 
-/* ---------- delen & leesmodus ---------- */
-#leesbalk { margin-top: 6px; padding: 8px 12px; border-radius: 12px; background: #2f5d8a; color: #fff; font-size: 13px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-#leesbalk[hidden] { display: none; }
-#leesbalk button { min-height: 32px; padding: 4px 10px; font-size: 13px; background: #fff; color: #2f5d8a; border: 0; flex: none; }
-body.lees #deelkaart, body.lees #backupkaart, body.lees #demokaart, body.lees #wiskaart, body.lees #medinstellingen,
-body.lees #view-dag .schuifrij, body.lees #view-dag .schaalticks, body.lees #view-dag .wis, body.lees #medformulier,
-body.lees .wegknop, body.lees #schemakaart .knoppen, body.lees .alcrij { display: none !important; }
-.deelvelden { display: grid; gap: 8px; margin-top: 10px; }
-.deelvelden input[type=text], .deelvelden input[type=date] { width: 100%; }
-.gedeeldlijst { list-style: none; padding: 0; margin: 8px 0 0; }
-.gedeeldlijst li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--lijn); }
-.gedeeldlijst li:last-child { border-bottom: 0; }
-.gedeeldlijst .acties { display: flex; gap: 6px; flex: none; }
-.gedeeldlijst .acties button { min-height: 36px; padding: 6px 12px; font-size: 14px; }
 @media (min-width: 900px) {
   main { max-width: 880px; }
   .topbar { max-width: 880px; margin: 0 auto; }
   .tegels { grid-template-columns: repeat(4, 1fr); }
   .grafiek svg { max-width: 620px; margin: 0 auto; }
 }
-.codevak { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px dashed var(--accent); display: grid; gap: 4px; font-size: 13px; color: var(--zacht); }
-.codevak b { font-size: 26px; letter-spacing: .12em; color: var(--tekst); font-variant-numeric: tabular-nums; }
-input[type=email] { width: 100%; font: inherit; font-size: 16px; color: var(--tekst); background: var(--bg); border: 1px solid var(--lijn); border-radius: 12px; padding: 10px 12px; margin-top: 6px; }
 .voorwaarden p { font-size: 13px; color: var(--zacht); margin: 8px 0; }
 .plakhint { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--accent); font-size: 14px; }
 .stappen { padding-left: 22px; margin: 12px 0 0; display: grid; gap: 10px; } .stappen .knop, .stappen button { width: 100%; }
 .werkrij { flex-wrap: wrap; }
 .werkrij [data-werk] { padding: 8px 12px; }
 .werkrij [data-werk].aan { background: var(--tekst); color: var(--bg); border-color: var(--tekst); }
-body.lees .werkrij { display: none !important; }
 #werkkaart .wis { margin-top: 6px; }
 .importvelden select, .veld select { width: 100%; margin-top: 6px; font: inherit; font-size: 16px; color: var(--tekst); background: var(--bg); border: 1px solid var(--lijn); border-radius: 12px; padding: 10px 12px; }
 .importvoorbeeld td { text-align: left; vertical-align: top; white-space: normal; font-size: 13px; }
 .importvoorbeeld td:first-child { white-space: nowrap; color: var(--zacht); }
-body.lees #notimportkaart { display: none !important; }
 .wisvak { margin-top: 12px; padding: 12px; border: 1px solid var(--rood); border-radius: 12px; }
 .wisvak p { margin: 0 0 8px; font-size: 14px; }
 .wiscode { font-size: 32px; font-weight: 700; letter-spacing: .15em; text-align: center; padding: 8px; margin: 4px 0 10px; background: var(--bg); border-radius: 10px; font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
@@ -348,7 +329,6 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .slaaprij { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; margin-top: 12px; }
 .slaaprij button { min-height: 40px; padding: 0; border-radius: 10px; font-size: 15px; font-variant-numeric: tabular-nums; }
 .slaaprij button.aan { background: var(--accent); color: var(--accent-tekst); border-color: var(--accent); }
-body.lees #slaapkaart .slaaprij button:not(.aan) { opacity: .35; }
 #slaapkaart .kop { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .varkeuze { display: grid; gap: 0; margin: 6px 0 4px; }
 .corlegende { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--zacht); margin-top: 6px; }
@@ -441,8 +421,6 @@ body.dd-open { overflow: hidden; }
 .effectbalk i.e2, .effectleg.e2 { background: #9fd8ae; }
 .effectbalk i.e3, .effectleg.e3 { background: #4fa96b; }
 .legendrij i.effectleg { width: 10px; height: 10px; border-radius: 3px; border: 0; }
-body.lees .effectrij button { pointer-events: none; }
-body.lees .effectnotitie { pointer-events: none; }
 
 /* ---------- bladerachtergrond (uit te schakelen bij Meer) ---------- */
 body.bg-blad { background: #14261a; }
@@ -479,21 +457,3 @@ body.bg-blad .chips button:not(.aan) { background: rgba(255,255,255,.92); }
 .rapportsnel { margin-top: 8px; }
 .rapportschatting { margin: 14px 0 0; font-size: 13px; font-weight: 600; color: var(--accent); }
 .vink input { flex: none; }
-/* ---------- delen: keuzes en ontvanger ---------- */
-.deelkeuze { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--lijn); border-radius: 12px; }
-.deelkeuze-titel { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
-.deelkeuze .knop, .deelkeuze button { width: 100%; }
-.knop.primair-link { background: var(--accent); color: var(--accent-tekst); border-color: var(--accent); }
-.kaart.ontvanger { border-color: var(--accent); }
-#plaklink { font-size: 13px; word-break: break-all; }
-
-/* Codescherm voor beveiligde deellinks: dekt de hele app af */
-body.codeslot { overflow: hidden; }
-#codescherm { position: fixed; inset: 0; z-index: 1000; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; }
-#codescherm .codekaart { background: var(--kaart); border-radius: 16px; padding: 20px; max-width: 420px; width: 100%; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
-#codescherm h2 { margin-top: 0; }
-#codescherm input { width: 100%; box-sizing: border-box; font-size: 22px; letter-spacing: .12em; text-align: center; padding: 10px; text-transform: uppercase; }
-#codescherm .codefout { color: var(--rood); margin: 8px 0 0; }
-#codescherm .codefout[hidden] { display: none; }
-.kortvak { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--accent); display: grid; gap: 4px; font-size: 13px; color: var(--zacht); }
-.kortvak b { font-size: 20px; color: var(--accent); word-break: break-all; }

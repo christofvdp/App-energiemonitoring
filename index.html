@@ -21,7 +21,6 @@
 <body>
   <header class="topbar">
     <h1 id="titel">Vandaag</h1>
-    <div id="leesbalk" hidden></div>
   </header>
 
   <main>
@@ -36,12 +35,6 @@
         <button class="ronde" id="volgende" aria-label="Volgende dag">›</button>
       </div>
       <button class="link" id="naarvandaag" hidden>Terug naar vandaag</button>
-
-      <div class="kaart ontvanger" id="ontvangerkaart" hidden>
-        <b>Kreeg je een link of bijlage van een patiënt?</b>
-        <p class="klein" style="margin:4px 0 0">Open het gedeelde dagboek in een leesmodus. Je eigen gegevens (als je die hebt) blijven apart.</p>
-        <div class="knoppen"><button type="button" class="primair" id="ontvanger-open">Gedeeld dagboek openen</button></div>
-      </div>
 
       <div class="kaart teller" id="tellerkaart" aria-live="polite"></div>
 
@@ -137,17 +130,14 @@
 
     <!-- ============ INSTELLINGEN ============ -->
     <section id="view-meer" class="view">
-      <div class="kaart" id="deelkaart"></div>
-
-      <div class="kaart" id="gedeeldkaart"></div>
-
       <div class="kaart" id="backupkaart">
-        <h2>Backup</h2>
-        <p class="klein">Je gegevens staan alleen op dit toestel. Maak regelmatig een backup en bewaar die in Bestanden of iCloud Drive.</p>
+        <h2>Gegevenspakket</h2>
+        <p class="klein">Je gegevens staan alleen op dit toestel en worden nergens naartoe gestuurd. Met een gegevenspakket neem je ze zelf mee: maak een pakket, bewaar het (bv. in Bestanden, iCloud Drive of op een USB-stick) en voer het in op eender welk toestel waarop je de app opent. Een pakket is ook je backup.</p>
         <div class="knoppen">
-          <button class="primair" id="exporteer">Backup maken</button>
-          <label class="knop">Backup terugzetten<input type="file" id="importeer" accept=".json,application/json" hidden></label>
+          <button class="primair" id="exporteer">Gegevenspakket maken</button>
+          <label class="knop">Gegevenspakket invoeren<input type="file" id="importeer" accept=".json,application/json" hidden></label>
         </div>
+        <p class="klein">Bij het invoeren wordt het pakket samengevoegd met wat er al op het toestel staat: niets wordt gewist.</p>
         <p class="status" id="backupstatus"></p>
         <p class="klein" id="laatstebackup"></p>
       </div>
